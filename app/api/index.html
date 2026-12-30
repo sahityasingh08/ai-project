@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ask your Drive</title>
+<title>AI Project</title>
 <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/app.css">
 <script type="module" src="/assets/app.js"></script>
@@ -21,11 +21,11 @@
 
 <aside id="sidebar" aria-label="Your files">
   <div class="brand">
-    <a href="/"><img src="/assets/logo.svg" alt="" width="26" height="26">Ask your Drive</a>
+    <h1><a href="/"><img src="/assets/logo.svg" alt="" width="24" height="24">AI Project</a></h1>
     <button class="icon-button only-small" id="close-sidebar" type="button" aria-label="Close files"><svg><use href="#i-close"/></svg></button>
   </div>
-  <button class="main wide" id="open-drive" type="button"><svg><use href="#i-plus"/></svg>Add files</button>
-  <label class="search"><svg><use href="#i-search"/></svg>
+  <button class="add" id="open-drive" type="button"><svg><use href="#i-plus"/></svg>Add files</button>
+  <label class="search" id="search"><svg><use href="#i-search"/></svg>
     <input id="filter" type="search" placeholder="Search files" aria-label="Search files"></label>
   <div class="kinds" id="kinds"></div>
   <nav id="files" aria-label="Files"></nav>
@@ -36,10 +36,9 @@
 </aside>
 <div id="shade" hidden></div>
 
-<main>
+<main class="start">
   <header>
     <button class="icon-button only-small" id="open-sidebar" type="button" aria-label="Show files"><svg><use href="#i-menu"/></svg></button>
-    <h1 id="heading">All files</h1>
     <button class="quiet-button" id="new-chat" type="button" hidden>New chat</button>
   </header>
 
@@ -48,7 +47,6 @@
       <h2 id="title"></h2>
       <p id="hint"></p>
       <button class="main" id="empty-add" type="button" hidden>Add files from Google Drive</button>
-      <div id="cards"></div>
     </section>
     <div id="messages" class="column" aria-live="polite"></div>
   </div>
@@ -61,8 +59,8 @@
         <button id="send" aria-label="Ask"><svg><use href="#i-send"/></svg></button>
       </div>
     </div>
-    <p class="note">Answers come only from your files. Open a source to check it.</p>
   </form>
+  <div id="starts" class="column"></div>
 </main>
 
 <aside id="panel" aria-label="Source" hidden>

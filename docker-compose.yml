@@ -1,4 +1,6 @@
 # Ports are bound to 127.0.0.1: there are no user accounts, and OpenSearch has no password here.
+name: ai-project
+
 services:
   # Only for SEARCH_BACKEND=opensearch: docker compose --profile opensearch up
   opensearch:

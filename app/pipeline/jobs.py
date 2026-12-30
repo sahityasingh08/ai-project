@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from ..connectors.base import ConnectorError
 from ..embedding.embedder import ModelError
 
-log = logging.getLogger("nimbus.sync")
+log = logging.getLogger("ai-project.sync")
 
 
 def now() -> str:

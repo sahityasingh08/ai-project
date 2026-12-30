@@ -249,7 +249,7 @@ def test_bad_requests(client, body):
 
 def test_chat_page(client):
     response = client.get("/")
-    assert response.status_code == 200 and "Ask your Drive" in response.text
+    assert response.status_code == 200 and "AI Project" in response.text
     for name in ("logo", "pdf", "doc", "word", "text", "picture", "folder"):
         assert client.get(f"/assets/{name}.svg").headers["content-type"].startswith("image/svg")
 

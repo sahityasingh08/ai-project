@@ -59,28 +59,27 @@ async function loadFiles() {
   $("title").textContent = empty ? "Add your first files" : "What do you need to know?";
   $("hint").textContent = empty
     ? "Choose documents, images or whole folders from Google Drive, then ask anything about them."
-    : "Ask about all your files, or start with one of these.";
+    : "Answers come only from your files, with the source beside them.";
   $("empty-add").hidden = !empty;
-  $("form").hidden = empty;
+  $("form").hidden = $("starts").hidden = empty;
+  $("search").hidden = $("kinds").hidden = files.length < 8; // a short list needs no search
   if (!$("status").textContent && files.length) $("status").textContent = `${usable.length} files ready`;
-  showCards(usable.filter((f) => !f.folder.startsWith("Archive")));
+  showStarts(usable.filter((f) => !f.folder.startsWith("Archive")));
   showFiles();
   showScope();
 }
 
 // A few files to start with: the ones with the most in them
-function showCards(usable) {
-  const pictures = usable.filter((f) => f.image_url).sort((a, b) => b.image.details.length - a.image.details.length).slice(0, 3);
-  const texts = usable.filter((f) => !f.image_url).sort((a, b) => b.chunks - a.chunks).slice(0, 6 - pictures.length);
-  $("cards").replaceChildren();
+function showStarts(usable) {
+  const pictures = usable.filter((f) => f.image_url).sort((a, b) => b.image.details.length - a.image.details.length).slice(0, 2);
+  const texts = usable.filter((f) => !f.image_url).sort((a, b) => b.chunks - a.chunks).slice(0, 4 - pictures.length);
+  $("starts").replaceChildren();
   for (const file of [...texts, ...pictures]) {
-    const card = add($("cards"), "button", "", "card");
-    const view = add(card, "span", "", "view");
-    if (file.image_url) Object.assign(add(view, "img"), { src: file.image_url, alt: "" });
-    else addIcon(view, file.mime);
-    add(card, "b", nice(file.file_name));
-    add(card, "small", file.folder.split("/").pop().replaceAll("_", " ") || "Main folder");
-    card.onclick = () => limitTo(file);
+    const button = add($("starts"), "button", "", "start-file");
+    if (file.image_url) addThumb(button, file.image_url);
+    else addIcon(button, file.mime);
+    add(button, "span", nice(file.file_name));
+    button.onclick = () => limitTo(file);
   }
 }
 
@@ -98,25 +97,33 @@ function showFiles() {
   const shown = files.filter(isKind[shownKind]).filter((f) => `${f.folder}/${f.file_name}`.toLowerCase().includes(wanted));
   $("files").replaceChildren();
   if (!shown.length) add($("files"), "p", files.length ? "No file matches." : "No files yet.", "none");
-  for (const folder of new Set(shown.map((f) => f.folder))) {
+  const works = shown.filter((f) => f.status === "indexed");
+  for (const folder of new Set(works.map((f) => f.folder))) {
     add($("files"), "h3", (folder || "Main folder").replaceAll("_", " "));
-    for (const file of shown.filter((f) => f.folder === folder)) {
-      const works = file.status === "indexed";
-      const row = add($("files"), works ? "button" : "div", "", "file");
+    for (const file of works.filter((f) => f.folder === folder)) {
+      const row = add($("files"), "button", "", "file");
       if (file.image_url) addThumb(row, file.image_url);
       else addIcon(row, file.mime);
-      const name = add(row, "span", file.file_name);
-      name.title = file.file_name;
-      if (works) {
-        row.setAttribute("aria-pressed", file.doc_id === onlyFile?.doc_id);
-        row.onclick = () => limitTo(file.doc_id === onlyFile?.doc_id ? null : file);
-      } else add(name, "small", file.reason);
+      add(row, "span", file.file_name).title = file.file_name;
+      row.setAttribute("aria-pressed", file.doc_id === onlyFile?.doc_id);
+      row.onclick = () => limitTo(file.doc_id === onlyFile?.doc_id ? null : file);
     }
+  }
+  const unread = shown.filter((f) => f.status !== "indexed");
+  if (!unread.length) return;
+  const group = add($("files"), "details");
+  group.open = Boolean(wanted);
+  add(group, "summary", unread.length === 1 ? "1 file could not be read" : `${unread.length} files could not be read`);
+  for (const file of unread) {
+    const row = add(group, "div", "", "file");
+    addIcon(row, file.mime);
+    const name = add(row, "span", file.file_name);
+    name.title = file.file_name;
+    add(name, "small", file.reason);
   }
 }
 
 function showScope() {
-  $("heading").textContent = onlyFile ? onlyFile.file_name : "All files";
   $("scope").hidden = !onlyFile;
   $("scope").replaceChildren();
   $("query").placeholder = !onlyFile ? "Ask a question"
@@ -402,6 +409,7 @@ function showSources(entry, result) {
 async function ask(query) {
   $("send").disabled = true;
   $("welcome").hidden = true;
+  document.querySelector("main").classList.remove("start");
   $("new-chat").hidden = false;
   const question = add($("messages"), "p", query, "question");
   const entry = add($("messages"), "div", "", "answer");
@@ -432,6 +440,7 @@ $("new-chat").onclick = () => {
   if (!$("panel").hidden) { openedBy = null; closeSource(); }
   $("new-chat").hidden = true;
   $("welcome").hidden = false;
+  document.querySelector("main").classList.add("start");
   limitTo(null);
 };
 

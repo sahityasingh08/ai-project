@@ -1,4 +1,4 @@
-"""Asks the Nimbus sample questions on a running server and checks the answers.
+"""Asks the sample questions on a running server and checks the answers.
 
 python scripts/evaluate.py before            # after the first sync
 python scripts/evaluate.py after             # after the steps in sample/sync_changes

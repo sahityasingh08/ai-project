@@ -14,7 +14,7 @@ from ..processing.images import IMAGE_TYPES, image_blocks, read_image
 from .images import ImageFiles
 from .state import State
 
-log = logging.getLogger("nimbus.sync")
+log = logging.getLogger("ai-project.sync")
 PIPELINE_VERSION = "2"  # raise this after changing extraction or chunking: re-indexes all files
 
 

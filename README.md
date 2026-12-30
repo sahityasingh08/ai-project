@@ -1,4 +1,4 @@
-# Drive RAG
+# AI Project
 
 Ask questions about the documents and images in Google Drive and get answers with their sources.
 
@@ -168,7 +168,7 @@ Questions about images, with `qwen3-vl:4b-instruct` and the files of `sample/ima
 
 | Question | Answer | Sources |
 |---|---|---|
-| Find the image containing a login page | The image containing a login page is portal_login.png. It shows the Nimbus Employee Portal login screen with fields for work email and password, a sign-in button, and support options for password recovery and account lockout. | portal_login.png |
+| Find the image containing a login page | The image containing a login page is portal_login.png. It shows an employee login portal with fields for work email and password, a sign-in button, and support options for password recovery and account lockout. | portal_login.png |
 | Find images showing flowcharts | The images showing flowcharts are: architecture.png, which illustrates a document processing pipeline; and refund_flow.png, which details the refund approval flow. The refunds_chart.jpg is a bar chart, not a flowchart. | architecture.png, refund_flow.png |
 | Explain the architecture diagram in my Drive | The architecture diagram shows a document processing pipeline starting from Google Drive, which extracts text, splits it into chunks, generates embeddings, and stores them in a vector index. The language model retrieves the best chunks from the index and generates an answer with sources. | architecture.png |
 | What text is visible in the expense claim screenshot? | The screenshot shows the header 'Expense Claims / Claim 20418', the description 'Taxi, client visit in Pune', the amount 'INR 1,860', an error message 'Upload failed' with the code 'Error EXP-507: receipt is larger than 10 MB.', and a 'Try again' button. | expense_upload_error.webp |

@@ -1,4 +1,4 @@
-"""Draws the pictures in sample/images: screenshots, diagrams and a chart about Nimbus."""
+"""Draws the pictures in sample/images: screenshots, diagrams and a chart."""
 
 from pathlib import Path
 
@@ -44,10 +44,10 @@ def arrow(d, *points, label="", at=None):
 def login():
     im, d = page(1100, 720, "#eef1f5")
     d.rectangle((0, 0, 1100, 56), BLUE)
-    d.text((24, 14), "Nimbus Employee Portal", "white", font(24))
+    d.text((24, 14), "Employee Portal", "white", font(24))
     d.rounded_rectangle((330, 120, 770, 640), 14, "white", "#cfd6dd", 2)
     centered(d, (330, 140, 770, 200), "Sign in", 34)
-    for y, label, hint in ((220, "Work email", "name@nimbus.example"), (330, "Password", "********")):
+    for y, label, hint in ((220, "Work email", "name@company.example"), (330, "Password", "********")):
         d.text((370, y), label, INK, font(20))
         d.rounded_rectangle((370, y + 32, 730, y + 80), 6, "white", "#9aa5ae", 2)
         d.text((386, y + 44), hint, GREY, font(20))
