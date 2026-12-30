@@ -1,4 +1,6 @@
+import { Board } from "/assets/board.js";
 import * as drive from "/assets/drive.js";
+import { beam, middle } from "/assets/sparks.js";
 
 const $ = (id) => document.getElementById(id);
 let files = [];
@@ -34,9 +36,13 @@ const ICONS = {
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "word",
 };
 
+const isImage = (mime = "") => mime.startsWith("image/");
+const isVideo = (mime = "") => mime.startsWith("video/");
+const clock = (s) => new Date(s * 1000).toISOString().slice(s < 600 ? 15 : s < 3600 ? 14 : 11, 19);
+
 function addIcon(parent, mime) {
   const img = add(parent, "img", "", "icon");
-  img.src = `/assets/${ICONS[mime] || (mime?.startsWith("image/") ? "picture" : "text")}.svg`;
+  img.src = `/assets/${ICONS[mime] || (isImage(mime) ? "picture" : isVideo(mime) ? "video" : "text")}.svg`;
   img.alt = "";
 }
 
@@ -47,49 +53,43 @@ function addThumb(parent, src) {
 }
 
 const nice = (name) => {
-  const text = name.replace(/\.[a-z]{2,5}$/i, "").replaceAll("_", " ");
+  const text = name.replace(/\.[a-z0-9]{2,5}$/i, "").replaceAll("_", " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
+const board = new Board($("board"), $("tip"), (file) => limitTo(file.doc_id === onlyFile?.doc_id ? null : file));
+
 async function loadFiles() {
-  files = await call("/documents");
+  const fresh = await call("/documents");
+  if (files.length && JSON.stringify(fresh) === JSON.stringify(files)) return;
+  files = fresh;
   const usable = files.filter((f) => f.status === "indexed");
   onlyFile = usable.find((f) => f.doc_id === onlyFile?.doc_id) || null;
   const empty = !usable.length;
   $("title").textContent = empty ? "Add your first files" : "What do you need to know?";
   $("hint").textContent = empty
-    ? "Choose documents, images or whole folders from Google Drive, then ask anything about them."
-    : "Answers come only from your files, with the source beside them.";
-  $("empty-add").hidden = !empty;
-  $("form").hidden = $("starts").hidden = empty;
+    ? "Choose documents, images, videos or whole folders from Google Drive, then ask anything about them."
+    : `${usable.length} ${usable.length === 1 ? "file" : "files"}, ${usable.reduce((n, f) => n + f.chunks, 0)} pieces of text. Each light is one piece.`;
+  $("empty-add").hidden = $("art").hidden = !empty;
+  $("form").hidden = empty;
   $("search").hidden = $("kinds").hidden = files.length < 8; // a short list needs no search
   if (!$("status").textContent && files.length) $("status").textContent = `${usable.length} files ready`;
-  showStarts(usable.filter((f) => !f.folder.startsWith("Archive")));
+  board.setFiles(usable);
   showFiles();
   showScope();
 }
 
-// A few files to start with: the ones with the most in them
-function showStarts(usable) {
-  const pictures = usable.filter((f) => f.image_url).sort((a, b) => b.image.details.length - a.image.details.length).slice(0, 2);
-  const texts = usable.filter((f) => !f.image_url).sort((a, b) => b.chunks - a.chunks).slice(0, 4 - pictures.length);
-  $("starts").replaceChildren();
-  for (const file of [...texts, ...pictures]) {
-    const button = add($("starts"), "button", "", "start-file");
-    if (file.image_url) addThumb(button, file.image_url);
-    else addIcon(button, file.mime);
-    add(button, "span", nice(file.file_name));
-    button.onclick = () => limitTo(file);
-  }
-}
-
 let shownKind = "All";
-const isKind = { All: () => true, Documents: (f) => !f.mime.startsWith("image/"), Images: (f) => f.mime.startsWith("image/") };
+const isKind = {
+  All: () => true, Docs: (f) => !isImage(f.mime) && !isVideo(f.mime), Images: (f) => isImage(f.mime), Videos: (f) => isVideo(f.mime),
+};
 
 function showFiles() {
   $("kinds").replaceChildren();
   for (const kind of Object.keys(isKind)) {
-    const button = add($("kinds"), "button", `${kind} ${files.filter(isKind[kind]).length}`);
+    const count = files.filter(isKind[kind]).length;
+    if (!count && kind !== shownKind) continue;
+    const button = add($("kinds"), "button", `${kind} ${count}`);
     button.setAttribute("aria-pressed", kind === shownKind);
     button.onclick = () => { shownKind = kind; showFiles(); };
   }
@@ -124,10 +124,12 @@ function showFiles() {
 }
 
 function showScope() {
+  board.select(onlyFile?.doc_id);
   $("scope").hidden = !onlyFile;
   $("scope").replaceChildren();
   $("query").placeholder = !onlyFile ? "Ask a question"
-    : onlyFile.image_url ? "What does this image show?" : `Ask about ${nice(onlyFile.file_name)}`;
+    : onlyFile.video ? "What is said in this video?"
+    : onlyFile.image ? "What does this image show?" : `Ask about ${nice(onlyFile.file_name)}`;
   if (!onlyFile) return;
   if (onlyFile.image_url) addThumb($("scope"), onlyFile.image_url);
   else addIcon($("scope"), onlyFile.mime);
@@ -152,14 +154,47 @@ $("filter").oninput = showFiles;
 $("open-sidebar").onclick = () => { showSidebar(true); $("close-sidebar").focus(); };
 $("close-sidebar").onclick = $("shade").onclick = () => showSidebar(false);
 
+// The numbers of the running or the last sync, as the server counted them
+let counted = {};
+
+function showNumbers(job) {
+  const p = job.progress;
+  const sum = (step) => ["documents", "images", "videos"].reduce((n, kind) => n + (p[`${kind}_${step}`] || 0), 0);
+  const running = job.status === "running";
+  const day = new Date(job.finished_at || job.started_at);
+  $("numbers").hidden = false;
+  $("numbers").classList.toggle("running", running);
+  $("numbers-title").textContent = running ? "Syncing now"
+    : `${job.error ? "Last sync failed" : "Last sync"}, ${day.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+  $("numbers-bar").hidden = !running;
+  $("numbers-bar").max = p.files_found || 1;
+  if (p.files_found) $("numbers-bar").value = (p.unchanged || 0) + sum("processed") + (p.failures || 0);
+  else $("numbers-bar").removeAttribute("value");
+  const rows = {
+    Found: p.files_found, Unchanged: p.unchanged, Downloaded: sum("downloaded"),
+    Processed: sum("processed"), "Text pieces": p.chunks_created, Problems: p.failures,
+  };
+  $("numbers-list").replaceChildren();
+  for (const [label, value] of Object.entries(rows)) {
+    const pair = add($("numbers-list"), "div");
+    add(pair, "dt", label);
+    const number = add(pair, "dd", String(value || 0), label === "Problems" && value ? "bad" : "");
+    if (label in counted && counted[label] !== value) number.classList.add("changed");
+  }
+  counted = rows;
+}
+
 // Starts a sync, reports every step, and gives a sentence about the result
 async function runSync(start, onProgress = () => {}) {
   let job = await start();
   while (job.status === "running") {
+    showNumbers(job);
     onProgress(job.progress);
     await new Promise((done) => setTimeout(done, 700));
     job = await call(`/sync-drive/${job.job_id}`);
+    await loadFiles().catch(() => {}); // new files light up as soon as they are ready
   }
+  showNumbers(job);
   onProgress(job.progress);
   if (job.error) throw new Error(job.error);
   await loadFiles();
@@ -168,14 +203,16 @@ async function runSync(start, onProgress = () => {}) {
   return changes.length ? `Synced: ${changes.join(", ")}` : "Synced. Nothing has changed.";
 }
 
-$("sync").onclick = async () => {
+$("sync").onclick = () => followSync(() => call("/sync-drive", { method: "POST" }));
+
+async function followSync(start) {
   $("sync").disabled = true;
   $("sync").classList.add("turning");
   $("status").textContent = "Syncing…";
-  $("status").textContent = await runSync(() => call("/sync-drive", { method: "POST" })).catch((e) => e.message);
+  $("status").textContent = await runSync(start).catch((e) => e.message);
   $("sync").classList.remove("turning");
   $("sync").disabled = false;
-};
+}
 
 // ---------- Google Drive ----------
 
@@ -189,7 +226,7 @@ const KINDS = {
   "text/markdown": "Markdown", "application/vnd.google-apps.folder": "Folder and everything in it",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
 };
-const kind = (mime) => KINDS[mime] || (mime.startsWith("image/") ? `${mime.slice(6).toUpperCase()} image` : "Not supported");
+const kind = (mime) => KINDS[mime] || (isImage(mime) ? `${mime.slice(6).toUpperCase()} image` : isVideo(mime) ? "Video" : "Not supported");
 const size = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
 // A reload must not lose files that were picked but not synced yet
@@ -214,6 +251,7 @@ function showPicked() {
   $("clear-picked").hidden = !picked.length;
   $("clear-picked").disabled = busy;
   $("disconnect").hidden = !online;
+  $("drive-art").hidden = picked.length > 0;
 
   $("picked").replaceChildren();
   for (const item of picked) {
@@ -248,7 +286,7 @@ $("pick").onclick = async () => {
     const chosen = await drive.pick();
     const fresh = chosen.filter((c) => !picked.some((p) => p.id === c.id));
     picked = [...picked, ...fresh];
-    for (const item of fresh.filter((c) => c.mime.startsWith("image/"))) {
+    for (const item of fresh.filter((c) => isImage(c.mime) || isVideo(c.mime))) {
       drive.thumbnail(item.id).then((src) => { if (src) { item.thumb = src; showPicked(); } });
     }
   } catch (error) {
@@ -260,8 +298,9 @@ $("pick").onclick = async () => {
 
 const COUNTS = {
   files_found: "Files selected", failures: "Problems",
-  documents_downloaded: "Documents downloaded", images_downloaded: "Images downloaded",
-  documents_processed: "Documents processed", images_processed: "Images processed",
+  documents_downloaded: "Documents downloaded", documents_processed: "Documents processed",
+  images_downloaded: "Images downloaded", images_processed: "Images processed",
+  videos_downloaded: "Videos downloaded", videos_processed: "Videos processed",
   chunks_created: "Chunks created", embeddings_generated: "Embeddings generated",
 };
 
@@ -275,7 +314,7 @@ function showProgress(progress) {
 
 $("sync-picked").onclick = async () => {
   busy = true;
-  say("Syncing. Each new image takes several seconds.");
+  say("Syncing. A new image takes several seconds, a new video a few minutes.");
   $("progress").hidden = false;
   $("bar").removeAttribute("value");
   showProgress({});
@@ -341,8 +380,8 @@ function openSource(source, answer, button) {
   const body = $("panel-body");
   body.replaceChildren();
   body.scrollTop = 0;
-  const image = files.find((f) => f.doc_id === source.doc_id)?.image;
-  const size = image && `${image.width} × ${image.height} pixels`;
+  const { image, video, image_url: poster } = files.find((f) => f.doc_id === source.doc_id) || {};
+  const size = image ? `${image.width} × ${image.height} pixels` : video && `${clock(video.duration)} long`;
   const where = [source.folder.replaceAll("_", " "), source.section, source.page && `Page ${source.page}`, size];
   add(body, "p", where.filter(Boolean).join(", "), "where");
   if (source.type === "image") {
@@ -355,6 +394,10 @@ function openSource(source, answer, button) {
         add(body, "p", image.ocr_text, "seen");
       }
     }
+  } else if (source.type === "video") {
+    showVideo(body, source, video, poster);
+    showExcerpt(body, source.text, answer);
+    if (video?.transcript.length) showTranscript(body, video.transcript);
   } else {
     showExcerpt(body, source.text, answer);
   }
@@ -365,11 +408,38 @@ function openSource(source, answer, button) {
   document.body.classList.add("with-source");
 }
 
+// Starts at the moment the answer comes from
+function showVideo(body, source, about, poster) {
+  const player = add(body, "video");
+  Object.assign(player, { controls: true, preload: "metadata", playsInline: true, src: source.video_url });
+  if (poster && !source.time) player.poster = poster;
+  player.onloadedmetadata = () => { player.currentTime = source.time || 0; };
+  player.onerror = () => player.replaceWith(Object.assign(document.createElement("p"), {
+    className: "where", textContent: "This browser can't play this kind of video.",
+  }));
+}
+
+function showTranscript(body, lines) {
+  add(body, "h3", "Everything said");
+  const list = add(body, "ol", "", "said");
+  for (const [start, , text] of lines) {
+    const row = add(list, "li");
+    const time = add(row, "button", clock(start), "link");
+    time.setAttribute("aria-label", `Play from ${clock(start)}`);
+    time.onclick = () => {
+      const player = body.querySelector("video");
+      if (player) { player.currentTime = start; player.play(); }
+    };
+    add(row, "span", text);
+  }
+}
+
 function closeSource() {
   openedBy?.setAttribute("aria-pressed", false);
   openedBy?.focus();
   openedBy = null;
   $("panel").hidden = true;
+  $("panel-body").replaceChildren(); // stops a playing video
   document.body.classList.remove("with-source");
 }
 
@@ -396,6 +466,7 @@ function showSources(entry, result) {
     addIcon(button, files.find((f) => f.doc_id === source.doc_id)?.mime);
     add(button, "span", source.file_name);
     if (source.page) add(button, "small", `page ${source.page}`);
+    if (source.time !== null) add(button, "small", `at ${clock(source.time)}`);
     button.onclick = () => openSource(source, result.answer, button);
   }
   const copy = add(row, "button", "", "icon-button");
@@ -405,7 +476,7 @@ function showSources(entry, result) {
   copy.onclick = async () => {
     await navigator.clipboard.writeText(`${result.answer}\n\nSources: ${result.sources.join(", ")}`);
     copy.title = "Copied";
-    copy.style.color = "var(--accent)";
+    copy.style.color = "var(--neon)";
     setTimeout(() => { copy.title = "Copy answer"; copy.style.color = ""; }, 1500);
   };
 }
@@ -414,12 +485,18 @@ function showSources(entry, result) {
 
 async function ask(query) {
   $("send").disabled = true;
+  $("form").classList.add("searching");
   $("welcome").hidden = true;
   document.querySelector("main").classList.remove("start");
+  fitQuery();
   $("new-chat").hidden = false;
   const question = add($("messages"), "p", query, "question");
   const entry = add($("messages"), "div", "", "answer");
   const reply = add(entry, "p", "Searching your files", "reply waiting");
+  let wires = [];
+  const [button, wall] = [middle($("send")), middle($("board"))];
+  beam([{ x: button.x, y: button.top }, { x: button.x, y: wall.bottom }], { time: 450 });
+  board.scan(true);
   question.scrollIntoView({ block: "start" });
   try {
     const body = { query };
@@ -429,24 +506,43 @@ async function ask(query) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-    reply.textContent = result.answer;
+    // The words light up one after another, then turn white
+    reply.replaceChildren();
+    result.answer.split(/(?<=\s)/).forEach((word, i) => { add(reply, "span", word).style.animationDelay = `${Math.min(i * 22, 1400)}ms`; });
+    if (!result.found) add(entry, "img", "", "nothing").src = "/assets/nothing.svg";
+    board.light(result.citations);
     reply.className = "reply";
     if (result.citations.length) showSources(entry, result);
+    wires = result.citations;
   } catch (error) {
     reply.textContent = error.message;
     reply.className = "reply problem";
   }
+  board.scan(false);
+  $("form").classList.remove("searching");
   $("send").disabled = false;
   question.scrollIntoView({ block: "start" });
+  // A wire of light from each piece to its source below the answer
+  const buttons = entry.querySelectorAll(".source");
+  wires.forEach((c, i) => {
+    const [from, to] = [board.spot(c.doc_id, c.chunk), middle(buttons[i])];
+    if (!from || to.bottom > innerHeight) return;
+    // beside the text and below the sources, so it never crosses a word
+    const [under, side, low] = [middle($("board")).bottom + 8, middle(entry).left - 12, to.bottom + 10];
+    beam([from, { x: from.x, y: under }, { x: side, y: under }, { x: side, y: low }, { x: to.x, y: low }, { x: to.x, y: to.bottom }],
+      { time: 900, delay: i * 160, onArrive: () => buttons[i].classList.add("arrived") });
+  });
 }
 
 $("new-chat").onclick = () => {
   if ($("send").disabled) return; // an answer is on its way
   $("messages").replaceChildren();
+  board.light([]);
   if (!$("panel").hidden) { openedBy = null; closeSource(); }
   $("new-chat").hidden = true;
   $("welcome").hidden = false;
   document.querySelector("main").classList.add("start");
+  fitQuery();
   limitTo(null);
 };
 
@@ -478,6 +574,9 @@ try {
   if (config.picker_ready) drive.prepare(config);
   await loadFiles();
   await loadPicked();
+  const last = await call("/sync-drive/latest");
+  if (last?.status === "running") followSync(async () => last); // started before a reload
+  else if (last) showNumbers(last);
   picked.push(...draft.filter((d) => !syncedIds.has(d.id)));
 } catch (error) {
   $("status").textContent = error.message;

@@ -21,6 +21,8 @@ VISUAL = re.compile(
     re.I,
 )
 
+VIDEO = re.compile(r"\b(videos?|recordings?|recorded|clips?|films?|meetings?|said|says?|spoken)\b", re.I)
+
 
 @dataclass
 class Evidence:
@@ -38,7 +40,10 @@ class Retriever:
             texts = []
             if filters.file_type != "image":
                 texts = self.search(query, replace(filters, file_type="document"), top_k)
-            return Evidence(texts, self.search_images(query, filters, MAX_IMAGES))
+            images = self.search_images(query, filters, MAX_IMAGES)
+            if images and not VIDEO.search(query):  # a video that shows the same picture would take its place
+                texts = [h for h in texts if not h.data["mime"].startswith("video/")]
+            return Evidence(texts, images)
 
         hits = self.search(query, filters, top_k)
         found = [h for h in hits if h.data["mime"].startswith("image/")]

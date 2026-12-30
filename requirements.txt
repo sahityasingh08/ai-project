@@ -10,6 +10,8 @@ pydantic-settings==2.16.4
 sentence-transformers==6.3.0
 torch==2.16.0
 faiss-cpu==1.16.1
+faster-whisper==1.2.1
+av==19.1.0
 pillow==13.0.0
 pillow-heif==1.9.0
 numpy==2.6.0

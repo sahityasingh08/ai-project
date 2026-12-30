@@ -12,7 +12,7 @@ from app.search.opensearch import OpenSearchIndex
 from app.search.vector_store import FaissIndex
 from app.services import Services
 
-from .fakes import ROOT, FakeChat, FakeClip, FakeDriveSession, FakeEmbedder, FakeVision
+from .fakes import ROOT, FakeChat, FakeClip, FakeDriveSession, FakeEmbedder, FakeTranscriber, FakeVision
 
 BACKEND = os.getenv("TEST_BACKEND", "faiss")
 
@@ -42,7 +42,10 @@ def services(tmp_path, drive, index):
         min_image_similarity=0.9,
     )
     connector = GoogleDrive(ROOT, session=drive, retry_wait=0)
-    return Services(settings, connector, FakeEmbedder(), index, FakeChat(), FakeClip(), FakeVision())
+    return Services(
+        settings, connector, FakeEmbedder(), index, FakeChat(), FakeClip(), FakeVision(),
+        FakeTranscriber(),
+    )  # fmt: skip
 
 
 @pytest.fixture

@@ -12,6 +12,8 @@ mimetypes.add_type(DOCX, ".docx")
 mimetypes.add_type("text/markdown", ".md")
 mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("image/heic", ".heic")
+for kind, end in (("webm", ".webm"), ("x-matroska", ".mkv"), ("x-m4v", ".m4v")):
+    mimetypes.add_type(f"video/{kind}", end)
 
 
 class LocalFolder:

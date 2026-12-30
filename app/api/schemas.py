@@ -29,13 +29,16 @@ class AskRequest(BaseModel):
 class Citation(BaseModel):
     file_name: str
     doc_id: str
+    chunk: int = Field(description="Which piece of the file, counted from 0")
     folder: str
     section: str
     page: int | None
     link: str
     text: str
-    type: str = Field(description="document or image")
+    type: str = Field(description="document, image or video")
     image_url: str = Field(description="A preview of the image; empty for documents")
+    video_url: str = Field(description="The video; empty for other files")
+    time: int | None = Field(description="The second of the video this comes from")
 
 
 class AskResponse(BaseModel):
@@ -123,6 +126,20 @@ class ImageResult(BaseModel):
     about: ImageAbout
 
 
+class Scene(BaseModel):
+    time: float
+    description: str
+
+
+class VideoAbout(BaseModel):
+    """What was heard and seen in a video."""
+
+    duration: float
+    language: str
+    transcript: list[tuple[float, float, str]] = Field(description="start, end, text")
+    scenes: list[Scene]
+
+
 class DocumentInfo(BaseModel):
     doc_id: str
     file_name: str
@@ -133,5 +150,8 @@ class DocumentInfo(BaseModel):
     warnings: list[str]
     chunks: int
     modified: str
+    archived: bool = Field(description="In one of the ARCHIVE_FOLDERS")
     image: ImageAbout | None = None
-    image_url: str = ""
+    image_url: str = Field("", description="A preview of an image, or a frame of a video")
+    video: VideoAbout | None = None
+    video_url: str = ""

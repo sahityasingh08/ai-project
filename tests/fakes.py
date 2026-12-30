@@ -132,6 +132,18 @@ class FakeClip:
         return self._vector(next((c for c in COLORS if c in text.lower()), ""))
 
 
+class FakeTranscriber:
+    model = "fake-whisper"
+
+    def __init__(self):
+        self.heard = 0
+
+    def transcribe(self, path):
+        self.heard += 1
+        lines = [[0.0, 2.0, "Welcome to the demo."], [2.0, 5.0, "The launch moved to March."]]
+        return {"language": "en", "lines": lines}
+
+
 class FakeVision(FakeChat):
     """Describes a picture by its colour; answers like FakeChat, using the first image."""
 

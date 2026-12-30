@@ -1,8 +1,10 @@
 # AI Project
 
-Ask questions about the documents and images in Google Drive and get answers with their sources.
+Ask questions about the documents, images and video recordings in Google Drive and get answers with their sources.
 
-![The start page: files on the left, a few to start with, and the question box](docs/start.jpg)
+![The start page: a wall of lights, one for each piece of text in the files, above the question box](docs/start.jpg)
+
+[Watch the full demo](docs/demo.mp4)
 
 ```bash
 curl localhost:8000/ask -H 'content-type: application/json' -d '{"query": "What is our refund policy?"}'
@@ -24,7 +26,7 @@ It runs on local models (Ollama), so no document text leaves the computer and no
 
 ```mermaid
 flowchart LR
-  D[Google Drive] --> C[connectors] --> P["processing<br>text, OCR, image descriptions"]
+  D[Google Drive] --> C[connectors] --> P["processing<br>text, OCR, speech,<br>image descriptions"]
   P --> T["SentenceTransformers"] --> TI[("FAISS<br>text index")]
   P --> I["CLIP"] --> II[("FAISS<br>image index")]
   C <--> S[("SQLite<br>what was synced")]
@@ -37,11 +39,11 @@ flowchart LR
 |---|---|
 | `app/main.py`, `app/api/routes.py` | The FastAPI app and its endpoints; the page is `app/api/index.html` |
 | `app/connectors/drive.py` | The shared folder (service account) and picked files (the person's own sign-in) |
-| `app/processing/` | `document_processor.py` cleans and chunks, `extract.py` reads each file type, `images.py` describes images |
+| `app/processing/` | `document_processor.py` cleans and chunks, `extract.py` reads each file type, `images.py` describes images, `videos.py` transcribes speech and describes frames |
 | `app/embedding/` | SentenceTransformers and CLIP; Ollama as an alternative |
 | `app/search/vector_store.py` | FAISS with metadata, saved after every change; `opensearch.py` is optional |
 | `app/llm/` | Grounded prompt, structured reply, answer cache |
-| `app/pipeline/` | Incremental sync, background jobs, SQLite state, image files |
+| `app/pipeline/` | Incremental sync, background jobs, SQLite state, image and video files |
 
 ## Setup
 
@@ -51,7 +53,7 @@ flowchart LR
 ollama pull qwen2.5:7b && ollama pull qwen3-vl:4b-instruct
 ```
 
-The embedding models (about 1 GB) are downloaded on the first sync, which can take several minutes. 16 GB of memory is the practical minimum.
+The embedding and speech models (about 1.5 GB) are downloaded on the first sync, which can take several minutes. 16 GB of memory is the practical minimum.
 
 **2. Settings.** Run `cp .env.example .env`, then set up one or both ways to reach Drive. Both need a project in [Google Cloud Console](https://console.cloud.google.com) with the **Google Drive API** enabled.
 
@@ -94,6 +96,9 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 
 - **Choose files:** Add files > Connect Google Drive, pick files or whole folders, then Sync selected files. The app holds exactly what is in the list: remove a file and sync to take it out.
 - **Images:** JPG, PNG, WEBP, GIF, BMP, TIFF and HEIC are synced like documents. A new image takes several seconds, because the vision model describes it once.
+- **Videos:** MP4, MOV, WEBM, MKV, AVI, MPEG and 3GP up to 500 MB (`MAX_VIDEO_MB`). Speech is transcribed and up to 8 frames are described. An answer opens the video at the right second.
+- **The wall of lights:** every block is one piece of text in the index. It sweeps while a question is searched, then the pieces behind the answer light up and a wire of light runs from each one to its source. Click a file's blocks to ask only that file.
+- **Sync numbers:** the left side counts files found, downloaded and processed while a sync runs, and keeps the numbers of the last one.
 - **Ask:** "Find images showing flowcharts", "What does the refund chart show for Q3?", "Does the refund flow diagram agree with the refund policy?"
 
 ## API
@@ -103,11 +108,13 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 | `GET /` | The page: search the files, ask all of them or just one, and open a source beside the answer with matching lines highlighted |
 | `POST /sync-drive` | Starts a background sync and returns a job (202). `?wait=true` waits for the result |
 | `GET /sync-drive/{job_id}` | Job status, with counts of added, updated, renamed, deleted, skipped and failed files |
+| `GET /sync-drive/latest` | The running sync, or the last one, with its numbers |
 | `POST /ask` | Answers a question |
 | `GET /drive/config`, `GET /drive/selection` | Picker settings, and the files chosen last |
 | `POST /drive/sync` | Syncs exactly the given `file_ids`, with the Google token in `X-Drive-Token` |
 | `POST /search-images` | Finds images: `{"query": "a login page"}` |
 | `GET /images/{file_id}` | Preview of a synced image |
+| `GET /videos/{file_id}` | A synced video, in parts, so a player can jump to any second |
 | `GET /documents` | Every file with its status, and the reason if it could not be used |
 
 `/ask` accepts filters:
@@ -116,7 +123,7 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 {"query": "What was the refund window?", "filters": {"folder": "Archive", "include_archived": true}}
 ```
 
-Also available: `file_type` (`document` or `image`), `file_names`, `doc_ids` and `top_k`. Each citation has a `type`, and an `image_url` for images.
+Also available: `file_type` (`document` or `image`), `file_names`, `doc_ids` and `top_k`. Each citation has a `type`, with an `image_url` for images, and a `video_url` and `time` (seconds) for videos.
 
 ## Design decisions
 
@@ -125,6 +132,8 @@ Also available: `file_type` (`document` or `image`), `file_names`, `doc_ids` and
 **Hybrid search.** Vectors find meaning, but table rows for G6 and G7 have almost the same vector. Keywords (BM25) find exact terms such as `G7` or `SOP-SEC-014`. Reciprocal rank fusion merges both rankings.
 
 **Images.** A vision model writes a description, and its reading of the text is combined with Tesseract's. That text goes into the text index. CLIP vectors go into a separate index, because vectors of different models cannot be compared. The answering model gets the actual pictures, not only the descriptions.
+
+**Videos.** Whisper turns the speech into text on this computer, and differing frames go through the same description step as images. Speech is cut into pieces of about 12 seconds that keep their start time. Copies of videos are kept in `DATA_DIR`, so the page can play them.
 
 **Grounding.** The LLM must return the numbers of the sources it used. An answer without a valid source becomes "I couldn't find that in the documents." Off-topic questions are refused before the LLM is called. Models also tend to list too many sources, so each sentence of the answer credits only the source that supports it best.
 
@@ -221,6 +230,7 @@ With the files of `sample/images` in the folder too, `scripts/evaluate.py images
 
 - **No user accounts.** Restricted files use one shared key. A company would map each user's own Drive permissions to a filter. Do not expose the API to the internet as it is.
 - **Local 7B model.** Text answers usually take 2-15 seconds on an Apple Silicon Mac. Image answers usually take 3-25 seconds, and over a minute when memory is short.
+- **Videos take time.** A new video needs its transcription plus several seconds for each frame. Names are sometimes misheard; `WHISPER_MODEL=medium` hears better and is slower.
 - **Injection filter.** It catches common wording, not every possible attack.
 - **Not supported:** Google Sheets, Slides, Drive shortcuts, and pictures inside documents.
 - **Jobs live in memory.** After a restart, start the sync again; it continues where it stopped.

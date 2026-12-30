@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE TABLE IF NOT EXISTS origins (file_id TEXT, origin TEXT, PRIMARY KEY (file_id, origin));
 INSERT INTO origins SELECT id, 'folder' FROM files WHERE id NOT IN (SELECT file_id FROM origins);
 CREATE TABLE IF NOT EXISTS images (id TEXT PRIMARY KEY, about TEXT);
+CREATE TABLE IF NOT EXISTS videos (id TEXT PRIMARY KEY, about TEXT);
 CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, vector BLOB);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
@@ -56,11 +57,12 @@ class State:
         )
 
     def delete_file(self, file_id):
-        for table, column in (("files", "id"), ("origins", "file_id"), ("images", "id")):
+        for table in ("files", "origins", "images", "videos"):
+            column = "file_id" if table == "origins" else "id"
             self._run(f"DELETE FROM {table} WHERE {column}=?", (file_id,))
 
     def forget_files(self):
-        for table in ("files", "origins", "images"):
+        for table in ("files", "origins", "images", "videos"):
             self._run(f"DELETE FROM {table}")
 
     def origins(self) -> dict[str, set[str]]:
@@ -84,6 +86,16 @@ class State:
 
     def delete_image(self, file_id):
         self._run("DELETE FROM images WHERE id=?", (file_id,))
+
+    # what is known about each video
+    def videos(self) -> dict[str, dict]:
+        return {r["id"]: json.loads(r["about"]) for r in self._run("SELECT * FROM videos")}
+
+    def save_video(self, file_id, about: dict):
+        self._run("INSERT OR REPLACE INTO videos VALUES (?,?)", (file_id, json.dumps(about)))
+
+    def delete_video(self, file_id):
+        self._run("DELETE FROM videos WHERE id=?", (file_id,))
 
     def redo_files(self):
         self._run("UPDATE files SET fingerprint=''")

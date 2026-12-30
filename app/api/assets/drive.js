@@ -74,6 +74,7 @@ export async function pick() {
       .addView(view(ViewId.DOCS).setEnableDrives(true).setMode(DocsViewMode.LIST).setLabel("Shared drives"))
       .addView(view(ViewId.DOCS).setOwnedByMe(false).setMode(DocsViewMode.LIST).setLabel("Shared with me"))
       .addView(new DocsView(ViewId.DOCS_IMAGES).setMode(DocsViewMode.GRID).setLabel("Images"))
+      .addView(new DocsView(ViewId.DOCS_VIDEOS).setMode(DocsViewMode.GRID).setLabel("Videos"))
       .setCallback((data) => {
         if (![Action.PICKED, Action.CANCEL].includes(data.action)) return;
         picker.dispose();

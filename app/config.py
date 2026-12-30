@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     data_dir: str = "data"
     max_file_mb: int = 25
+    max_video_mb: int = 500
     sync_workers: int = 4
 
     # The Google Picker. These three are public values: every browser that opens the page gets them.
@@ -28,6 +29,11 @@ class Settings(BaseSettings):
     embed_model: str = "BAAI/bge-small-en-v1.5"
     # Image embeddings: a CLIP model, which also embeds the question
     image_embed_model: str = "sentence-transformers/clip-ViT-B-32"
+
+    # Speech in videos: tiny, base, small, medium or large-v3. Bigger is slower and more exact.
+    whisper_model: str = "small"
+    # Pictures taken from each video for the vision model, at most one every 15 seconds
+    video_frames: int = 8
 
     ollama_url: str = "http://localhost:11434"
     chat_model: str = "qwen2.5:7b"

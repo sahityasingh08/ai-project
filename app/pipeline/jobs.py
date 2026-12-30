@@ -20,7 +20,8 @@ class Busy(Exception):
 
 
 class SyncJobs:
-    def __init__(self, run_sync):
+    def __init__(self, run_sync, save=lambda job: None):
+        self._save = save  # keeps the numbers of the last sync over a restart
         self._run_sync = run_sync
         self._lock = threading.Lock()
         self._jobs: dict[str, dict] = {}
@@ -56,9 +57,13 @@ class SyncJobs:
             log.exception("Sync failed")
             done = {"status": "failed", "error": "Unexpected error, see the server log"}
         job.update(done, finished_at=now())
+        self._save(job)
 
     def get(self, job_id: str) -> dict | None:
         return self._jobs.get(job_id)
+
+    def latest(self) -> dict | None:
+        return self._jobs.get(self._latest)
 
     def wait(self):
         if self._current:

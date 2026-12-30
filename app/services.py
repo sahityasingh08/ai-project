@@ -11,7 +11,9 @@ from .pipeline.images import ImageFiles
 from .pipeline.jobs import SyncJobs
 from .pipeline.state import State
 from .pipeline.sync import Syncer
+from .pipeline.videos import VideoFiles
 from .processing.images import ImageReader
+from .processing.videos import Transcriber, VideoReader
 from .search.base import Indexes
 from .search.opensearch import OpenSearchIndex
 from .search.retriever import Retriever
@@ -20,7 +22,7 @@ from .search.vector_store import FaissIndex
 
 class Services:
     def __init__(self, settings: Settings, connector=None, embedder=None, indexes=None, chat=None,
-                 clip=None, vision=None):  # fmt: skip
+                 clip=None, vision=None, transcriber=None):  # fmt: skip
         self.settings = s = settings
         self.state = State(s.data_dir)
         self.images = ImageFiles(s.data_dir)
@@ -31,8 +33,12 @@ class Services:
         )
         vision = vision or OllamaChat(s.ollama_url, s.vision_model)
         self.reader = ImageReader(vision, self.state)
+        self.videos = VideoFiles(s.data_dir)
+        self.video_reader = VideoReader(
+            transcriber or Transcriber(s.whisper_model), self.reader, self.state, s.video_frames
+        )
         self._connector = connector
-        self.jobs = SyncJobs(self.sync)
+        self.jobs = SyncJobs(self.sync, lambda job: self.state.set_json("last_sync", job))
         self.retriever = Retriever(
             self.embedder, self.clip, self.indexes, s.min_similarity, s.min_image_similarity
         )
@@ -82,9 +88,14 @@ class Services:
     def _sync(self, connector, origin, progress):
         return Syncer(
             connector, self.state, self.embedder, self.indexes, self.settings,
-            self.clip, self.reader, self.images, origin, progress,
+            self.clip, self.reader, self.images, self.video_reader, self.videos, origin, progress,
         ).run()  # fmt: skip
 
     def is_restricted(self, folder: str) -> bool:
-        names = self.settings.folder_set(self.settings.restricted_folders)
-        return bool({part.lower() for part in folder.split("/")} & names)
+        return self._inside(folder, self.settings.restricted_folders)
+
+    def is_archived(self, folder: str) -> bool:
+        return self._inside(folder, self.settings.archive_folders)
+
+    def _inside(self, folder: str, names: str) -> bool:
+        return bool({part.lower() for part in folder.split("/")} & self.settings.folder_set(names))

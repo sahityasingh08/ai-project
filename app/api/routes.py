@@ -7,9 +7,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
-from ..llm.answerer import image_url
+from ..llm.answerer import image_url, video_url
 from ..processing.extract import SUPPORTED
 from ..processing.images import IMAGE_TYPES
+from ..processing.videos import VIDEO_TYPES
 from ..search.base import Filters
 from ..services import Services
 from .schemas import (
@@ -57,6 +58,12 @@ def sync_drive(app: App, response: Response, wait: bool = False):
     return job
 
 
+@router.get("/sync-drive/latest", response_model=SyncJob | None)
+def latest_sync(app: App):
+    """The running sync, or the last one, with its numbers. Null before the first sync."""
+    return app.jobs.latest() or app.state.get_json("last_sync")
+
+
 @router.get("/sync-drive/{job_id}", response_model=SyncJob)
 def sync_status(job_id: str, app: App):
     job = app.jobs.get(job_id)
@@ -93,12 +100,24 @@ def search_images(body: ImageSearch, app: App, restricted: Restricted):
 
 @router.get("/images/{file_id}", response_class=FileResponse)
 def image(file_id: str, app: App, restricted: Restricted):
-    """A JPEG preview of a synced image."""
+    """A JPEG preview of a synced image, or a frame of a synced video."""
     file = app.state.files().get(file_id)
-    path = app.images.preview(file_id) if file else None
+    path = (app.images.preview(file_id) or app.videos.poster(file_id)) if file else None
     if not path or (app.is_restricted(file["folder"]) and not restricted):
         raise HTTPException(404, "Unknown image")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+
+
+@router.get("/videos/{file_id}", response_class=FileResponse)
+def video(file_id: str, app: App, restricted: Restricted):
+    """The synced video. Browsers ask for parts of it, so they can jump to any second."""
+    file = app.state.files().get(file_id)
+    path = app.videos.video(file_id) if file and file["mime"] in VIDEO_TYPES else None
+    if not path or (app.is_restricted(file["folder"]) and not restricted):
+        raise HTTPException(404, "Unknown video")
+    # QuickTime files are nearly always playable as MP4, but browsers refuse the other name
+    mime = "video/mp4" if file["mime"] in ("video/quicktime", "video/x-m4v") else file["mime"]
+    return FileResponse(path, media_type=mime, headers={"Cache-Control": "private, no-cache"})
 
 
 @router.get("/drive/config", response_model=DriveConfig)
@@ -110,7 +129,7 @@ def drive_config(app: App):
         "api_key": s.google_api_key,
         "app_id": s.app_id,
         "folder_sync": bool(s.local_folder if s.source == "local" else s.gdrive_folder_id),
-        "mime_types": sorted(SUPPORTED | IMAGE_TYPES),
+        "mime_types": sorted(SUPPORTED | IMAGE_TYPES | VIDEO_TYPES),
     }
 
 
@@ -132,14 +151,19 @@ def sync_picked(body: PickedSync, app: App, x_drive_token: Annotated[str, Header
 @router.get("/documents", response_model=list[DocumentInfo])
 def documents(app: App, restricted: Restricted):
     """Every synced file, with the reason if it could not be used."""
-    images = app.state.images()
+    images, videos = app.state.images(), app.state.videos()
     return [
         {
             **f,
+            "archived": app.is_archived(f["folder"]),
             "doc_id": f["id"],
             "file_name": f["name"],
             "image": images.get(f["id"]),
-            "image_url": image_url(f["id"]) if f["id"] in images else "",
+            "image_url": image_url(f["id"])
+            if f["id"] in images or (f["id"] in videos and app.videos.poster(f["id"]))
+            else "",
+            "video": videos.get(f["id"]),
+            "video_url": video_url(f["id"]) if f["id"] in videos else "",
         }
         for f in app.state.files().values()
         if restricted or not app.is_restricted(f["folder"])

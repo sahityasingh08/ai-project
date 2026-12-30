@@ -11,24 +11,28 @@ from ..embedding.embedder import ModelError
 from ..processing.document_processor import build_document
 from ..processing.extract import SUPPORTED, UnreadableFile, extract
 from ..processing.images import IMAGE_TYPES, image_blocks, read_image
+from ..processing.videos import VIDEO_TYPES, VideoReader
 from .images import ImageFiles
 from .state import State
+from .videos import VideoFiles
 
 log = logging.getLogger("ai-project.sync")
-PIPELINE_VERSION = "2"  # raise this after changing extraction or chunking: re-indexes all files
+PIPELINE_VERSION = "3"  # raise this after changing extraction or chunking: re-indexes all files
 
 
 PROGRESS = (
-    "files_found", "documents_downloaded", "images_downloaded", "documents_processed",
-    "images_processed", "chunks_created", "embeddings_generated", "failures",
+    "files_found", "unchanged", "documents_downloaded", "images_downloaded", "videos_downloaded",
+    "documents_processed", "images_processed", "videos_processed", "chunks_created", "embeddings_generated", "failures",
 )  # fmt: skip
 
 
 class Syncer:
     def __init__(self, connector: Connector, state: State, embedder, index, settings,
-                 clip, reader, images: ImageFiles, origin="folder", progress=None):  # fmt: skip
+                 clip, reader, images: ImageFiles,
+                 video_reader: VideoReader, videos: VideoFiles, origin="folder", progress=None):  # fmt: skip
         self.connector = connector
         self.clip, self.reader, self.images = clip, reader, images
+        self.video_reader, self.videos = video_reader, videos
         self.origin = origin
         self.progress = progress if progress is not None else {}
         self.progress.update(dict.fromkeys(PROGRESS, 0))
@@ -76,6 +80,7 @@ class Syncer:
             if old is None or old["fingerprint"] != file.fingerprint:
                 to_process.append(file)
                 continue
+            self._count("unchanged")
             if (old["name"], old["folder"]) != (file.name, file.folder):
                 if old["status"] == "indexed":
                     self.index.update(file.id, self._location(file))
@@ -99,18 +104,23 @@ class Syncer:
     def _read(self, file: RemoteFile):
         """Runs in a worker thread. One bad file must never stop the sync."""
         try:
-            is_image = file.mime in IMAGE_TYPES
-            if file.mime not in SUPPORTED and not is_image:
+            kind = _kind(file.mime)
+            if not kind:
                 raise UnreadableFile(f"Unsupported file type: {file.mime}")
-            if file.size > self.settings.max_file_mb * 1024 * 1024:
-                raise UnreadableFile(f"Larger than {self.settings.max_file_mb} MB")
+            limit = self.settings.max_video_mb if kind == "videos" else self.settings.max_file_mb
+            if file.size > limit * 1024 * 1024:
+                raise UnreadableFile(f"Larger than {limit} MB")
+            if kind == "videos":
+                document = self._read_video(file)
+                self._count("videos_processed")
+                return file, document, None, None
             data = self.connector.download(file)
-            self._count("images_downloaded" if is_image else "documents_downloaded")
-            if is_image:
+            self._count(f"{kind}_downloaded")
+            if kind == "images":
                 document, vector = self._read_image(file, data)
             else:
                 document, vector = build_document(extract(data, file.mime), file.name), None
-            self._count("images_processed" if is_image else "documents_processed")
+            self._count(f"{kind}_processed")
             return file, document, vector, None
         except (UnreadableFile, ConnectorError, ModelError) as e:
             return file, None, None, e
@@ -131,6 +141,18 @@ class Syncer:
         self.state.save_image(file.id, {**about, **size, **picture.facts})
         return document, vector
 
+    def _read_video(self, file: RemoteFile):
+        with self.video_reader.one_at_a_time:  # from the download on: it is held in memory
+            path = self.videos.stage(file.id, self.connector.download(file))
+            self._count("videos_downloaded")
+            try:
+                document, about, poster = self.video_reader.read(path, file.name)
+                self.videos.keep(file.id, poster)
+            finally:
+                self.videos.discard(file.id)
+        self.state.save_video(file.id, about)
+        return document
+
     def _count(self, name: str, amount=1):
         with self._counting:
             self.progress[name] += amount
@@ -138,6 +160,7 @@ class Syncer:
     def _forget(self, file_id: str):
         self.index.delete(file_id)
         self.images.delete(file_id)
+        self.videos.delete(file_id)
         self.state.delete_file(file_id)
         self._changed()
 
@@ -146,6 +169,8 @@ class Syncer:
         if isinstance(problem, UnreadableFile):
             self.images.delete(file.id)
             self.state.delete_image(file.id)
+            self.videos.delete(file.id)
+            self.state.delete_video(file.id)
             self.index.delete(file.id)  # an older readable version is no longer true
             self._changed()
             text = str(problem)
@@ -212,3 +237,8 @@ class Syncer:
     def _changed(self):
         """Makes every cached answer out of date."""
         self.state.set("index_version", int(self.state.get("index_version", "0")) + 1)
+
+
+def _kind(mime: str) -> str:
+    kinds = {"documents": SUPPORTED, "images": IMAGE_TYPES, "videos": VIDEO_TYPES}
+    return next((kind for kind, types in kinds.items() if mime in types), "")
