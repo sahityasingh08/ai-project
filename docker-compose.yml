@@ -1,0 +1,31 @@
+# Ports are bound to 127.0.0.1: OpenSearch runs without a password here.
+services:
+  opensearch:
+    image: opensearchproject/opensearch:3
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g
+    ports: ["127.0.0.1:9200:9200"]
+    volumes: ["opensearch:/usr/share/opensearch/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf localhost:9200/_cluster/health || exit 1"]
+      interval: 5s
+      retries: 30
+
+  api:
+    build: .
+    env_file: [{path: .env, required: false}]
+    environment:
+      OPENSEARCH_URL: http://opensearch:9200
+      OLLAMA_URL: http://host.docker.internal:11434
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["state:/srv/data", "./secrets:/srv/secrets:ro"]
+    depends_on:
+      opensearch: {condition: service_healthy}
+
+volumes:
+  opensearch:
+  state:

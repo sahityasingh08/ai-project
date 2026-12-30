@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask your Drive</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --desk: light-dark(#f2f4f3, #23292c);
+    --cabinet: light-dark(#d9dfdd, #1a1f21);
+    --seam: light-dark(#bcc6c3, #394246);
+    --paper: light-dark(#ffffff, #2e363a);
+    --ink: light-dark(#20282c, #e7ebe9);
+    --pencil: light-dark(#53605f, #a5b1ae);
+    --pen: light-dark(#2a3f9d, #b1bcff);
+    --on-pen: light-dark(#ffffff, #171d3f);
+    --marker: light-dark(#ffe568, #74661a);
+    --ui: Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", sans-serif;
+    --book: Charter, "Bitstream Charter", "Sitka Text", Cambria, serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: grid; grid-template-columns: 290px minmax(0, 1fr);
+         background: var(--desk); color: var(--ink); font: 17px/1.5 var(--ui); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .6; }
+  :focus-visible { outline: 3px solid var(--pen); outline-offset: 2px; }
+  a { color: var(--pen); text-underline-offset: 3px; }
+
+  /* The cabinet: the files in Drive */
+  .cabinet { display: flex; flex-direction: column; min-height: 0; background: var(--cabinet);
+             border-right: 1px solid var(--seam); }
+  .cabinet-top { display: flex; align-items: center; justify-content: space-between; padding: 22px 20px 14px; }
+  h1 { margin: 0; font-size: 23px; font-weight: 600; letter-spacing: -.01em; }
+  #toggle { display: none; }
+  #files { flex: 1; overflow-y: auto; padding: 0 12px 16px; }
+  .folder { margin: 0 0 14px; }
+  .folder h2 { margin: 0; padding: 3px 8px; font-size: 16px; font-weight: 600; }
+  .folder ul { margin: 0; padding: 0; list-style: none; }
+  .file { display: block; width: 100%; padding: 4px 8px 4px 20px; border: 0; border-radius: 4px;
+          background: none; text-align: left; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+  button.file:hover { background: var(--desk); }
+  button.file[aria-pressed="true"] { background: var(--pen); color: var(--on-pen); }
+  .unusable { color: var(--pencil); }
+  .unusable small { display: block; font-size: 14px; font-style: italic; }
+  .no-files { padding: 0 8px; color: var(--pencil); }
+  .cabinet-bottom { padding: 14px 20px 18px; border-top: 1px solid var(--seam); }
+  #sync { width: 100%; padding: 9px; border: 1.5px solid var(--pen); border-radius: 5px;
+          background: none; color: var(--pen); font-weight: 600; }
+  #sync:hover:enabled { background: var(--pen); color: var(--on-pen); }
+  #status { margin: 8px 0 0; font-size: 15px; color: var(--pencil); }
+  #status:empty { display: none; }
+
+  /* The desk: questions, answers and the pages behind them */
+  .desk { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #talk { flex: 1; overflow-y: auto; padding: 48px 56px 32px; }
+  .column { max-width: 680px; }
+  #start h2 { margin: 0 0 10px; font-size: 38px; line-height: 1.15; font-weight: 500; letter-spacing: -.02em;
+              text-wrap: balance; }
+  #start p { margin: 0 0 26px; max-width: 50ch; color: var(--pencil); }
+  #examples { margin: 0; padding: 0; list-style: none; }
+  #examples button { padding: 5px 0; border: 0; background: none; color: var(--pen); text-align: left;
+                     text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  #examples button:hover { text-decoration-thickness: 2px; }
+  .entry { margin-bottom: 52px; }
+  .entry h2 { margin: 0 0 8px; font-size: 25px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em;
+              overflow-wrap: anywhere; }
+  .entry h2 small { display: block; margin-top: 3px; font-size: 15px; font-weight: 400; letter-spacing: 0;
+                    color: var(--pencil); }
+  .reply { margin: 0 0 20px; font-size: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .reply.waiting { color: var(--pencil); font-style: italic; }
+  .page { position: relative; padding: 20px 26px 22px; background: var(--paper); border: 1px solid var(--seam); border-radius: 2px;
+          /* a turned corner, like a page pulled from a folder */
+          clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 0 100%); }
+  .page::after { content: ""; position: absolute; top: -1px; right: -1px; width: 22px; height: 22px;
+                 background: linear-gradient(45deg, var(--cabinet) calc(50% - 1px), var(--seam) 0); }
+  .page + .page { margin-top: 10px; }
+  .page summary, .page-name { font-weight: 600; font-size: 16px; padding-right: 20px; overflow-wrap: anywhere; }
+  .page summary { cursor: pointer; }
+  .where { font-weight: 400; color: var(--pencil); }
+  .excerpt { margin: 10px 0 12px; font: 16px/1.65 var(--book); overflow-wrap: anywhere; }
+  .excerpt p { margin: 0; }
+  .excerpt .label { margin-top: 9px; font-weight: 700; }
+  .excerpt .label:first-child { margin-top: 0; }
+  .excerpt mark { color: inherit; padding: .08em .1em; margin: 0 -.1em;
+                  background: linear-gradient(var(--marker), var(--marker)) no-repeat 0 60% / 100% 86%;
+                  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+                  animation: mark .55s ease-out; }
+  @keyframes mark { from { background-size: 0 86%; } }
+  .excerpt:last-child { margin-bottom: 0; }
+  .page a { font-size: 16px; }
+
+  form { padding: 14px 56px 26px; }
+  #scope { display: flex; align-items: baseline; gap: 10px; margin: 0 0 7px; font-size: 15px; }
+  #scope[hidden] { display: none; }
+  #scope button { padding: 0; border: 0; background: none; color: var(--pen); text-decoration: underline;
+                  white-space: nowrap; }
+  .ask { display: flex; background: var(--paper); border: 1.5px solid var(--ink); border-radius: 6px; }
+  .ask:focus-within { outline: 3px solid var(--pen); outline-offset: 1px; }
+  .ask input { flex: 1; min-width: 0; padding: 13px 16px; border: 0; outline: 0; background: none; }
+  .ask input::placeholder { color: var(--pencil); opacity: 1; }
+  .ask button { margin: 5px; padding: 0 22px; border: 0; border-radius: 3px; background: var(--pen);
+                color: var(--on-pen); font-weight: 600; }
+
+  @media (max-width: 800px) {
+    body { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+    .cabinet { border-right: 0; border-bottom: 1px solid var(--seam); max-height: 65dvh; }
+    .cabinet-top { padding: 12px 18px; }
+    h1 { font-size: 20px; }
+    #toggle { display: block; padding: 5px 12px; border: 1.5px solid var(--pen); border-radius: 5px;
+              background: none; color: var(--pen); font-weight: 600; }
+    .cabinet:not(.open) :is(#files, .cabinet-bottom) { display: none; }
+    #talk { padding: 28px 18px 20px; }
+    #start h2 { font-size: 30px; }
+    .page { padding: 16px 18px 18px; }
+    form { padding: 10px 18px 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .excerpt mark { animation: none; } }
+</style>
+</head>
+<body>
+<aside class="cabinet" id="cabinet" aria-label="Files">
+  <div class="cabinet-top">
+    <h1>Ask your Drive</h1>
+    <button id="toggle" type="button" aria-expanded="false" aria-controls="files">Files</button>
+  </div>
+  <div id="files"></div>
+  <div class="cabinet-bottom">
+    <button id="sync" type="button">Sync with Drive</button>
+    <p id="status" role="status"></p>
+  </div>
+</aside>
+
+<div class="desk">
+  <main id="talk" aria-live="polite">
+    <div class="column" id="start">
+      <h2>What do you need to know?</h2>
+      <p>Answers come only from the files in your Drive folder, with the page they came from. Pick a file to ask about just that one.</p>
+      <ul id="examples">
+        <li><button type="button">What is our refund policy?</button></li>
+        <li><button type="button">How many earned leaves does an intern get?</button></li>
+        <li><button type="button">What is the hotel limit for grade G7 in a Tier 2 city?</button></li>
+        <li><button type="button">What should I do if I lose my laptop?</button></li>
+      </ul>
+    </div>
+  </main>
+  <form id="form">
+    <div class="column">
+      <p id="scope" hidden><span></span><button type="button">Ask all files</button></p>
+      <div class="ask">
+        <input id="query" placeholder="Type a question" aria-label="Your question" maxlength="1000" autocomplete="off">
+        <button id="send">Ask</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let onlyFile = null; // the file that questions are limited to
+
+// Text always goes in through textContent, so a document cannot add HTML to the page
+function add(parent, tag, text = "", className = "") {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  if (className) el.className = className;
+  parent.append(el);
+  return el;
+}
+
+async function call(url, options) {
+  const response = await fetch(url, options).catch(() => {
+    throw new Error("Can't reach the server. Check that the app is running.");
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Check the server log.");
+  }
+  return data;
+}
+
+// ---------- Files ----------
+
+async function showFiles() {
+  const files = await call("/documents");
+  const folders = new Map();
+  for (const file of files) {
+    if (!folders.has(file.folder)) folders.set(file.folder, []);
+    folders.get(file.folder).push(file);
+  }
+  $("files").replaceChildren();
+  if (!files.length) {
+    add($("files"), "p", "No files yet. Add some to your Drive folder, then sync.", "no-files");
+  }
+  for (const [name, list] of folders) {
+    const folder = add($("files"), "section", "", "folder");
+    add(folder, "h2", (name || "Top level").replaceAll("_", " "));
+    const ul = add(folder, "ul");
+    for (const file of list) {
+      const li = add(ul, "li");
+      if (file.status !== "indexed") {
+        add(add(li, "div", file.file_name, "file unusable"), "small", file.reason);
+        continue;
+      }
+      const button = add(li, "button", file.file_name, "file");
+      button.type = "button";
+      button.dataset.id = file.doc_id;
+      button.onclick = () => limitTo(onlyFile?.doc_id === file.doc_id ? null : file);
+    }
+  }
+  limitTo(files.find((f) => f.doc_id === onlyFile?.doc_id && f.status === "indexed") || null, false);
+}
+
+function limitTo(file, focus = true) {
+  onlyFile = file;
+  for (const button of document.querySelectorAll("button.file")) {
+    button.setAttribute("aria-pressed", button.dataset.id === file?.doc_id);
+  }
+  $("scope").hidden = !file;
+  if (file) $("scope").firstElementChild.textContent = `Asking only ${file.file_name}`;
+  if (focus) {
+    openCabinet(false);
+    $("query").focus();
+  }
+}
+$("scope").lastElementChild.onclick = () => limitTo(null);
+
+function openCabinet(open) {
+  $("cabinet").classList.toggle("open", open);
+  $("toggle").setAttribute("aria-expanded", open);
+}
+$("toggle").onclick = () => openCabinet(!$("cabinet").classList.contains("open"));
+
+$("sync").onclick = async () => {
+  $("sync").disabled = true;
+  $("status").textContent = "Syncing…";
+  try {
+    let job = await call("/sync-drive", { method: "POST" });
+    while (job.status === "running") {
+      await new Promise((done) => setTimeout(done, 1000));
+      job = await call(`/sync-drive/${job.job_id}`);
+    }
+    if (job.error) throw new Error(job.error);
+    await showFiles();
+    const changes = ["added", "updated", "renamed", "deleted"]
+      .filter((k) => job.result[k]).map((k) => `${job.result[k]} ${k}`);
+    $("status").textContent = changes.length ? `Synced: ${changes.join(", ")}` : "Synced. Nothing has changed.";
+  } catch (error) {
+    $("status").textContent = error.message;
+  }
+  $("sync").disabled = false;
+};
+
+// ---------- Questions ----------
+
+const wordsIn = (text) => text.toLowerCase().replace(/(\d),(?=\d)/g, "$1").match(/[a-z0-9]+/g) || [];
+
+// Marks the parts of the source whose words also appear in the answer
+function showExcerpt(parent, text, answer) {
+  const answered = new Set(wordsIn(answer));
+  const excerpt = add(parent, "div", "", "excerpt");
+  for (const line of text.split("\n").slice(1).filter(Boolean)) {
+    if (/^[^.:]{1,60}:$/.test(line)) { // a heading inside a short document
+      add(excerpt, "p", line.slice(0, -1), "label");
+      continue;
+    }
+    const p = add(excerpt, "p");
+    for (const part of line.split(/(?<=[.;]) /)) {
+      const words = wordsIn(part);
+      const shared = words.filter((w) => answered.has(w)).length;
+      const sameNumbers = words.every((w) => answered.has(w) || !/^\d+$/.test(w));
+      const matches = words.length > 2 && sameNumbers && shared / words.length >= 0.6;
+      add(p, matches ? "mark" : "span", part);
+      p.append(" ");
+    }
+  }
+  if (!excerpt.children.length) add(excerpt, "p", text);
+}
+
+function showPage(parent, citation, answer, open) {
+  const page = add(parent, open ? "article" : "details", "", "page");
+  const name = add(page, open ? "div" : "summary", citation.file_name, open ? "page-name" : "");
+  const where = [citation.section, citation.page && `page ${citation.page}`].filter(Boolean).join(", ");
+  if (where) add(name, "span", `  ${where}`, "where");
+  showExcerpt(page, citation.text, answer);
+  if (citation.link.startsWith("https://")) {
+    Object.assign(add(page, "a", "Open in Drive"), { href: citation.link, target: "_blank", rel: "noopener" });
+  }
+}
+
+async function ask(query) {
+  $("send").disabled = true;
+  $("start").hidden = true;
+  const entry = add($("talk"), "section", "", "entry column");
+  const heading = add(entry, "h2", query);
+  if (onlyFile) add(heading, "small", `Only in ${onlyFile.file_name}`);
+  const reply = add(entry, "p", "Reading the files…", "reply waiting");
+  entry.scrollIntoView({ block: "start" });
+  try {
+    const body = { query };
+    if (onlyFile) body.filters = { doc_ids: [onlyFile.doc_id], include_archived: true };
+    const result = await call("/ask", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    reply.textContent = result.answer;
+    result.citations.forEach((c, i) => showPage(entry, c, result.answer, i === 0));
+  } catch (error) {
+    reply.textContent = error.message;
+  }
+  reply.className = "reply";
+  $("send").disabled = false;
+  entry.scrollIntoView({ block: "start" });
+}
+
+$("form").onsubmit = (event) => {
+  event.preventDefault();
+  const query = $("query").value.trim();
+  if (query.length < 2 || $("send").disabled) return;
+  $("query").value = "";
+  ask(query);
+};
+$("examples").onclick = (event) => {
+  if (event.target.tagName === "BUTTON") ask(event.target.textContent);
+};
+
+showFiles().catch((error) => { $("status").textContent = error.message; });
+</script>
+</body>
+</html>
