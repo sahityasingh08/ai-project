@@ -90,7 +90,7 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 
 ## Using it
 
-![An answer that compares a flowchart with a policy document, with the source open beside it](docs/answer.jpg)
+![An answer with its source open beside it and the matching lines highlighted](docs/answer.jpg)
 
 - **Choose files:** Add files > Connect Google Drive, pick files or whole folders, then Sync selected files. The app holds exactly what is in the list: remove a file and sync to take it out.
 - **Images:** JPG, PNG, WEBP, GIF, BMP, TIFF and HEIC are synced like documents. A new image takes several seconds, because the vision model describes it once.

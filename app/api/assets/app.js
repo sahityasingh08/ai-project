@@ -192,7 +192,13 @@ const KINDS = {
 const kind = (mime) => KINDS[mime] || (mime.startsWith("image/") ? `${mime.slice(6).toUpperCase()} image` : "Not supported");
 const size = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
+// A reload must not lose files that were picked but not synced yet
+const DRAFT = "picked files";
+const draft = JSON.parse(sessionStorage.getItem(DRAFT) || "[]");
+const saveDraft = () => sessionStorage.setItem(DRAFT, JSON.stringify(picked.map(({ thumb, ...item }) => item)));
+
 function showPicked() {
+  saveDraft();
   const online = drive.connected();
   const removed = [...syncedIds].some((id) => !picked.some((p) => p.id === id));
   $("connection").textContent = !config.picker_ready
@@ -399,7 +405,7 @@ function showSources(entry, result) {
   copy.onclick = async () => {
     await navigator.clipboard.writeText(`${result.answer}\n\nSources: ${result.sources.join(", ")}`);
     copy.title = "Copied";
-    copy.style.color = "var(--blue)";
+    copy.style.color = "var(--accent)";
     setTimeout(() => { copy.title = "Copy answer"; copy.style.color = ""; }, 1500);
   };
 }
@@ -472,6 +478,7 @@ try {
   if (config.picker_ready) drive.prepare(config);
   await loadFiles();
   await loadPicked();
+  picked.push(...draft.filter((d) => !syncedIds.has(d.id)));
 } catch (error) {
   $("status").textContent = error.message;
 }
