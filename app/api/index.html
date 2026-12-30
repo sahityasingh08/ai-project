@@ -5,215 +5,76 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ask your Drive</title>
 <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
-<style>
-  :root {
-    color-scheme: light dark;
-    --page: light-dark(#e9edf2, #1b2023);
-    --soft: light-dark(#dbe2ea, #2b3338);
-    --line: light-dark(#c3cdd7, #465158);
-    --sheet: light-dark(#ffffff, #252c30);
-    --ink: light-dark(#1f282d, #e9edec);
-    --quiet: light-dark(#56636b, #a7b3b6);
-    --blue: light-dark(#2f49b8, #aebbff);
-    --on-blue: light-dark(#ffffff, #171f45);
-    --marker: light-dark(#ffe568, #74661a);
-    --folder: light-dark(#2f49b8, #3a52b8);
-    --folder-back: light-dark(#22368f, #26388a);
-    --paper: #ffffff;
-    --paper-ink: #1f282d;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: var(--page); color: var(--ink);
-         font: 17px/1.55 Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", sans-serif; }
-  button, input { font: inherit; color: inherit; }
-  button { cursor: pointer; }
-  button:disabled { cursor: default; opacity: .55; }
-  :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
-  .column { width: 100%; max-width: 760px; margin: 0 auto; padding: 0 20px; }
-  .link { padding: 6px 0; border: 0; background: none; color: var(--blue); font-weight: 600; }
-  .link:hover:enabled { text-decoration: underline; text-underline-offset: 4px; }
-
-  header .column { display: flex; align-items: center; gap: 20px; padding-top: 14px; padding-bottom: 6px; }
-  h1 { flex: 1; margin: 0; font-size: 19px; font-weight: 600; }
-  h1 a { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
-  h1 img { width: 28px; }
-  #status { margin: 0 auto; color: var(--quiet); font-size: 15px; text-align: right; }
-
-  main { flex: 1; overflow-y: auto; padding: 24px 0; }
-  body.start { overflow-y: auto; }
-  body.start main { display: none; }
-  body.start #folder { margin: auto; }
-
-  /* The folder: real files stand in it, and its front holds the question box */
-  #folder { flex: none; width: 100%; max-width: 800px; margin: 0 auto; padding: 0 20px 20px; }
-  #papers { display: none; }
-  body.start #papers { display: flex; justify-content: center; position: relative; height: 178px; margin: 24px 26px 0;
-                       padding: 0 14px; }
-  #papers::before { content: ""; position: absolute; inset: 64px 0 -20px; border-radius: 14px 14px 0 0;
-                    background: var(--folder-back); }
-  #papers::after { content: ""; position: absolute; left: 0; top: 44px; width: 150px; height: 40px;
-                   border-radius: 12px 26px 0 0; background: var(--folder-back); }
-  .paper { position: relative; z-index: 1; flex: 0 1 146px; min-width: 0; height: 200px; margin: 0 -7px; padding: 12px;
-           border: 0; border-radius: 4px; background: var(--paper); color: var(--paper-ink); text-align: left;
-           box-shadow: 0 1px 5px rgb(12 20 50 / .35); display: flex; flex-direction: column; gap: 8px;
-           transition: translate .18s ease-out; }
-  .paper:nth-child(1) { rotate: -4deg; translate: 0 16px; }
-  .paper:nth-child(2) { rotate: 2deg; translate: 0 2px; }
-  .paper:nth-child(3) { rotate: -1.5deg; translate: 0 10px; }
-  .paper:nth-child(4) { rotate: 3deg; translate: 0 0; }
-  .paper:nth-child(5) { rotate: -2deg; translate: 0 14px; }
-  .paper:hover, .paper:focus-visible { translate: 0 -14px; z-index: 2; }
-  .paper b { font-size: 15px; line-height: 1.25; font-weight: 600; overflow-wrap: anywhere;
-             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-  .paper .lines { flex: 1; background: repeating-linear-gradient(#d5dce3 0 3px, transparent 3px 13px); margin-right: 18%; }
-  .paper.photo { padding: 8px; }
-  .paper.photo img { width: 100%; height: 122px; object-fit: cover; object-position: top; border-radius: 2px; }
-  .paper.photo b { -webkit-line-clamp: 1; }
-  @media (prefers-reduced-motion: reduce) { .paper { transition: none; } }
-
-  form { position: relative; z-index: 2; padding: 12px; border-radius: 14px; background: var(--folder); color: #fff; }
-  body.start form { padding: 30px 34px 34px; border-radius: 14px 14px 20px 20px; }
-  form h2 { display: none; }
-  body.start form h2 { display: block; margin: 0 0 4px; font-size: 34px; line-height: 1.15; font-weight: 600;
-                       letter-spacing: -.015em; text-wrap: balance; }
-  #hint { display: none; }
-  body.start #hint { display: block; margin: 0 0 18px; color: #dfe5ff; }
-  #scope { display: flex; align-items: center; gap: 8px; margin: 0 4px 10px; font-size: 15px; }
-  #scope[hidden] { display: none; }
-  #scope .icon { width: 20px; height: 20px; padding: 1px; border-radius: 3px; background: #fff; }
-  #scope .thumb { width: 28px; height: 28px; border-radius: 3px; }
-  #scope span { overflow-wrap: anywhere; }
-  #scope .link { flex: none; padding: 0; margin-left: 4px; color: #ffe568; }
-  form :focus-visible, #papers :focus-visible { outline-color: #ffe568; }
-  .ask { display: flex; padding: 5px; border-radius: 9px; background: #fff; color: #1f282d; }
-  .ask:focus-within { box-shadow: 0 0 0 3px #ffe568; }
-  .ask input { flex: 1; min-width: 0; padding: 10px 12px; border: 0; outline: 0; background: none; }
-  .ask input::placeholder { color: #56636b; opacity: 1; }
-  .ask button { padding: 0 24px; border: 0; border-radius: 6px; background: #ffe568; color: #1f282d; font-weight: 600; }
-  .ask button:hover:enabled { background: #ffdb2e; }
-  #empty { padding: 11px 22px; border: 0; border-radius: 8px; background: #ffe568; color: #1f282d; font-weight: 600; }
-  [hidden] { display: none !important; }
-
-  .icon { width: 24px; height: 24px; flex: none; }
-
-  .entry { max-width: 720px; margin-bottom: 28px; padding-top: 22px; padding-bottom: 10px; border-radius: 6px;
-           background: var(--sheet); box-shadow: 0 1px 3px rgb(12 20 50 / .16); }
-  .entry h2 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em;
-              overflow-wrap: anywhere; }
-  .reply { margin: 0 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .waiting { color: var(--quiet); }
-  details { border-top: 1px solid var(--line); }
-  summary { display: flex; align-items: center; gap: 10px; padding: 10px 0; cursor: pointer; list-style: none; }
-  summary::-webkit-details-marker { display: none; }
-  summary b { font-weight: 600; overflow-wrap: anywhere; }
-  summary small { flex: 1; font-size: 15px; color: var(--quiet); }
-  summary::after { content: "Show"; color: var(--blue); font-size: 15px; }
-  details[open] summary::after { content: "Hide"; }
-  .excerpt { padding: 0 0 12px 34px; font-size: 16px; overflow-wrap: anywhere; }
-  .excerpt p { margin: 0; }
-  .excerpt .label { margin-top: 8px; font-weight: 600; }
-  .excerpt .label:first-child { margin-top: 0; }
-  mark { color: inherit; background: var(--marker); border-radius: 2px; box-shadow: 0 0 0 2px var(--marker);
-         -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-  details a { display: inline-block; margin: 0 0 14px 34px; color: var(--blue); }
-
-  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin: 0 0 18px; }
-  .gallery figure { max-width: 460px; margin: 0; }
-  .gallery img { display: block; width: 100%; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
-  .gallery figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding-top: 5px;
-                        font-size: 15px; overflow-wrap: anywhere; }
-  .gallery figcaption a { margin: 0; color: var(--blue); }
-
-  dialog { width: min(480px, calc(100vw - 32px)); max-height: 80dvh; padding: 0; border: 0; border-radius: 12px;
-           background: var(--sheet); color: var(--ink); }
-  dialog::backdrop { background: rgb(15 22 30 / .5); }
-  .files-top { position: sticky; top: 0; display: flex; gap: 16px; justify-content: space-between; align-items: center;
-               padding: 14px 20px 8px; background: var(--sheet); z-index: 1; }
-  .files-top h2 { margin: 0; font-size: 20px; font-weight: 600; }
-  #files { padding: 0 12px 16px; }
-  .kinds { display: flex; gap: 18px; padding: 0 20px 4px; }
-  .kinds button { padding: 4px 0; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--quiet); }
-  .kinds button[aria-pressed="true"] { border-color: var(--blue); color: var(--ink); font-weight: 600; }
-  #files h3 { margin: 12px 8px 2px; font-size: 15px; font-weight: 400; color: var(--quiet); }
-  .file { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: 6px;
-          background: none; text-align: left; overflow-wrap: anywhere; }
-  button.file:hover { background: var(--soft); }
-  div.file { color: var(--quiet); }
-  div.file .icon { filter: grayscale(1); opacity: .6; }
-  .file small { display: block; font-size: 14px; }
-  .thumb { width: 44px; height: 44px; flex: none; object-fit: cover; border-radius: 6px; background: var(--soft); }
-
-  #drive { width: min(560px, calc(100vw - 32px)); }
-  .drive-body { padding: 0 20px 20px; }
-  .drive-body p { margin: 0 0 12px; }
-  .quiet { color: var(--quiet); }
-  .quiet .link { padding: 0; }
-  #drive-status { margin: 16px 0 0; }
-  #drive-status:empty { display: none; }
-  #picked { max-height: 40dvh; margin: 0 0 14px; padding: 0; overflow-y: auto; list-style: none; }
-  #picked li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
-  #picked .icon { margin: 0 10px; }
-  #picked div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  #picked small { display: block; font-size: 14px; color: var(--quiet); }
-  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
-  .main { padding: 9px 20px; border: 0; border-radius: 7px; background: var(--blue); color: var(--on-blue); font-weight: 600; }
-  #progress { margin-top: 16px; }
-  #progress progress { width: 100%; height: 10px; accent-color: var(--blue); }
-  #progress dl { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 2px 14px; margin: 8px 0 0; font-size: 15px; }
-  #progress dt { color: var(--quiet); }
-  #progress dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  @media (max-width: 560px) {
-    header .column { gap: 16px; }
-    body.start #papers { margin: 24px 12px 0; }
-    .paper:nth-child(n+4) { display: none; }
-    body.start form { padding: 24px 20px; }
-    body.start form h2 { font-size: 28px; }
-    .column { padding-left: 16px; padding-right: 16px; }
-    h1 .name { display: none; }
-    #folder { padding: 0 12px 12px; }
-    main .entry { width: auto; margin-left: 12px; margin-right: 12px; }
-  }
-  @media (max-width: 480px) { #progress dl { grid-template-columns: 1fr auto; } }
-</style>
+<link rel="stylesheet" href="/assets/app.css">
+<script type="module" src="/assets/app.js"></script>
 </head>
-<body class="start">
-<header>
-  <div class="column">
-    <h1><a href="/" aria-label="Ask your Drive, start"><img src="/assets/logo.svg" alt=""><span class="name">Ask your Drive</span></a></h1>
-    <button class="link" id="open-drive" type="button">Add files</button>
-    <button class="link" id="open-files" type="button">Files</button>
-    <button class="link" id="sync" type="button">Sync</button>
+<body>
+<svg hidden>
+  <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 20 20"><path d="M16 8a6.500 6.500 0 0 0-11.500-2L3 8m0-4v4h4M4 12a6.500 6.500 0 0 0 11.500 2L17 12m0 4v-4h-4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5"/><path d="m13 13 4 4"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 20 20"><path d="M3 5.500h14M3 10h14M3 14.500h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
+  <symbol id="i-send" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="9.500" height="9.500" rx="2"/><path d="M4.500 12.500A1.500 1.500 0 0 1 3.500 11V5A1.500 1.500 0 0 1 5 3.500h6a1.500 1.500 0 0 1 1.500 1"/></symbol>
+</svg>
+
+<aside id="sidebar" aria-label="Your files">
+  <div class="brand">
+    <a href="/"><img src="/assets/logo.svg" alt="" width="26" height="26">Ask your Drive</a>
+    <button class="icon-button only-small" id="close-sidebar" type="button" aria-label="Close files"><svg><use href="#i-close"/></svg></button>
   </div>
-  <p class="column" id="status" role="status"></p>
-</header>
-
-<main id="talk" aria-live="polite"></main>
-
-<div id="folder">
-  <div id="papers"></div>
-  <form id="form">
-    <h2 id="title">What do you need to know?</h2>
-    <p id="hint"></p>
-    <p id="scope" hidden></p>
-    <div class="ask" id="ask">
-      <input id="query" placeholder="Ask a question" aria-label="Your question" maxlength="1000" autocomplete="off">
-      <button id="send">Ask</button>
-    </div>
-    <button id="empty" type="button" hidden>Add files from Google Drive</button>
-  </form>
-</div>
-
-<dialog id="dialog" aria-labelledby="files-title">
-  <div class="files-top">
-    <h2 id="files-title">Choose a file to ask about</h2>
-    <button class="link" id="close-files" type="button">Close</button>
-  </div>
+  <button class="main wide" id="open-drive" type="button"><svg><use href="#i-plus"/></svg>Add files</button>
+  <label class="search"><svg><use href="#i-search"/></svg>
+    <input id="filter" type="search" placeholder="Search files" aria-label="Search files"></label>
   <div class="kinds" id="kinds"></div>
-  <div id="files"></div>
-</dialog>
+  <nav id="files" aria-label="Files"></nav>
+  <div class="sync-row">
+    <p id="status" role="status"></p>
+    <button class="icon-button" id="sync" type="button" aria-label="Sync the shared folder" title="Sync the shared folder"><svg><use href="#i-sync"/></svg></button>
+  </div>
+</aside>
+<div id="shade" hidden></div>
+
+<main>
+  <header>
+    <button class="icon-button only-small" id="open-sidebar" type="button" aria-label="Show files"><svg><use href="#i-menu"/></svg></button>
+    <h1 id="heading">All files</h1>
+    <button class="quiet-button" id="new-chat" type="button" hidden>New chat</button>
+  </header>
+
+  <div id="talk">
+    <section id="welcome" class="column">
+      <h2 id="title"></h2>
+      <p id="hint"></p>
+      <button class="main" id="empty-add" type="button" hidden>Add files from Google Drive</button>
+      <div id="cards"></div>
+    </section>
+    <div id="messages" class="column" aria-live="polite"></div>
+  </div>
+
+  <form id="form" class="column">
+    <div class="composer">
+      <p id="scope" hidden></p>
+      <div class="ask">
+        <textarea id="query" rows="1" placeholder="Ask a question" aria-label="Your question" maxlength="1000"></textarea>
+        <button id="send" aria-label="Ask"><svg><use href="#i-send"/></svg></button>
+      </div>
+    </div>
+    <p class="note">Answers come only from your files. Open a source to check it.</p>
+  </form>
+</main>
+
+<aside id="panel" aria-label="Source" hidden>
+  <div class="panel-top">
+    <h2 id="panel-title"></h2>
+    <button class="icon-button" id="close-panel" type="button" aria-label="Close source"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <div id="panel-body"></div>
+</aside>
 
 <dialog id="drive" aria-labelledby="drive-title">
-  <div class="files-top">
+  <div class="dialog-top">
     <h2 id="drive-title">Add files from Google Drive</h2>
     <button class="link" id="close-drive" type="button">Close</button>
   </div>
@@ -233,390 +94,5 @@
     <p id="drive-status" role="status"></p>
   </div>
 </dialog>
-
-<script type="module">
-import * as drive from "/assets/drive.js";
-
-const $ = (id) => document.getElementById(id);
-let files = [];
-let onlyFile = null; // the file that questions are limited to
-
-// Text always goes in through textContent, so a document cannot add HTML to the page
-function add(parent, tag, text = "", className = "") {
-  const el = document.createElement(tag);
-  el.textContent = text;
-  if (className) el.className = className;
-  parent.append(el);
-  return el;
-}
-
-async function call(url, options) {
-  const response = await fetch(url, options).catch(() => {
-    throw new Error("Can't reach the server. Check that the app is running.");
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Check the server log.");
-  }
-  return data;
-}
-
-// ---------- Files ----------
-
-const ICONS = {
-  "application/pdf": "pdf",
-  "application/vnd.google-apps.folder": "folder",
-  "application/vnd.google-apps.document": "doc",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "word",
-};
-
-function addIcon(parent, mime) {
-  const img = add(parent, "img", "", "icon");
-  img.src = `/assets/${ICONS[mime] || (mime?.startsWith("image/") ? "picture" : "text")}.svg`;
-  img.alt = "";
-}
-
-function addThumb(parent, src) {
-  const img = add(parent, "img", "", "thumb");
-  Object.assign(img, { src, alt: "", loading: "lazy", referrerPolicy: "no-referrer" });
-  return img;
-}
-
-const nice = (name) => {
-  const text = name.replace(/\.[a-z]{2,5}$/i, "").replaceAll("_", " ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
-
-async function loadFiles() {
-  files = await call("/documents");
-  const usable = files.filter((f) => f.status === "indexed");
-  onlyFile = usable.find((f) => f.doc_id === onlyFile?.doc_id) || null;
-  showScope();
-  showPapers(usable.filter((f) => !f.folder.startsWith("Archive")));
-  showFiles();
-
-  const empty = !usable.length;
-  $("title").textContent = empty ? "This folder is still empty" : "What do you need to know?";
-  $("hint").textContent = empty
-    ? "Add documents and images from your Drive, then ask anything about them."
-    : usable.length === 1 ? "Ask about your file." : `Ask about all ${usable.length} files, or pull one out.`;
-  $("ask").hidden = empty;
-  $("empty").hidden = !empty;
-  $("open-files").hidden = !files.length;
-}
-
-// Up to five files stick out of the folder: the ones with the most in them
-function showPapers(usable) {
-  const pictures = usable.filter((f) => f.image_url).sort((a, b) => b.image.details.length - a.image.details.length).slice(0, 2);
-  const texts = usable.filter((f) => !f.image_url).sort((a, b) => b.chunks - a.chunks).slice(0, 5 - pictures.length);
-  const mixed = [texts[0], pictures[0], texts[1], pictures[1], ...texts.slice(2)].filter(Boolean);
-  $("papers").replaceChildren();
-  for (const file of mixed) {
-    const paper = add($("papers"), "button", "", file.image_url ? "paper photo" : "paper");
-    paper.type = "button";
-    paper.setAttribute("aria-label", `Ask only ${file.file_name}`);
-    if (file.image_url) Object.assign(add(paper, "img"), { src: file.image_url, alt: "" });
-    else addIcon(paper, file.mime);
-    add(paper, "b", nice(file.file_name));
-    if (!file.image_url) add(paper, "span", "", "lines");
-    paper.onclick = () => limitTo(file);
-  }
-}
-
-let shownKind = "All";
-const isKind = { All: () => true, Documents: (f) => !f.mime.startsWith("image/"), Images: (f) => f.mime.startsWith("image/") };
-
-function showFiles() {
-  $("kinds").replaceChildren();
-  for (const kind of Object.keys(isKind)) {
-    const button = add($("kinds"), "button", `${kind} ${files.filter(isKind[kind]).length}`);
-    button.type = "button";
-    button.setAttribute("aria-pressed", kind === shownKind);
-    button.onclick = () => { shownKind = kind; showFiles(); };
-  }
-  const shown = files.filter(isKind[shownKind]);
-  $("files").replaceChildren();
-  if (!shown.length) add($("files"), "h3", "Nothing here yet");
-  for (const folder of new Set(shown.map((f) => f.folder))) {
-    add($("files"), "h3", (folder || "Main folder").replaceAll("_", " "));
-    for (const file of shown.filter((f) => f.folder === folder)) {
-      const works = file.status === "indexed";
-      const row = add($("files"), works ? "button" : "div", "", "file");
-      if (file.image_url) addThumb(row, file.image_url);
-      else addIcon(row, file.mime);
-      const name = add(row, "span", file.file_name);
-      if (works) row.onclick = () => limitTo(file);
-      else add(name, "small", file.reason);
-    }
-  }
-}
-
-function showScope() {
-  $("scope").hidden = !onlyFile;
-  $("scope").replaceChildren();
-  $("query").placeholder = !onlyFile ? "Ask a question"
-    : onlyFile.image_url ? "What does this image show?" : `Ask about ${nice(onlyFile.file_name)}`;
-  if (!onlyFile) return;
-  if (onlyFile.image_url) addThumb($("scope"), onlyFile.image_url);
-  else addIcon($("scope"), onlyFile.mime);
-  add($("scope"), "span", `Asking only ${onlyFile.file_name}`);
-  const all = add($("scope"), "button", "Ask all files", "link");
-  all.type = "button";
-  all.onclick = () => limitTo(null);
-}
-
-function limitTo(file) {
-  onlyFile = file;
-  showScope();
-  $("dialog").close();
-  $("query").focus();
-}
-
-$("open-files").onclick = () => $("dialog").showModal();
-$("close-files").onclick = () => $("dialog").close();
-$("dialog").onclick = (event) => { if (event.target === $("dialog")) $("dialog").close(); };
-
-// Starts a sync, reports every step, and gives a sentence about the result
-async function runSync(start, onProgress = () => {}) {
-  let job = await start();
-  while (job.status === "running") {
-    onProgress(job.progress);
-    await new Promise((done) => setTimeout(done, 700));
-    job = await call(`/sync-drive/${job.job_id}`);
-  }
-  onProgress(job.progress);
-  if (job.error) throw new Error(job.error);
-  await loadFiles();
-  const changes = ["added", "updated", "renamed", "deleted", "skipped", "failed"]
-    .filter((k) => job.result[k]).map((k) => `${job.result[k]} ${k}`);
-  return changes.length ? `Synced: ${changes.join(", ")}` : "Synced. Nothing has changed.";
-}
-
-$("sync").onclick = async () => {
-  $("sync").disabled = true;
-  $("status").textContent = "Syncing…";
-  $("status").textContent = await runSync(() => call("/sync-drive", { method: "POST" })).catch((e) => e.message);
-  $("sync").disabled = false;
-};
-
-// ---------- Google Drive ----------
-
-let config;
-let picked = [];           // what is in the list
-let syncedIds = new Set(); // what the server has from the last sync of this list
-let busy = false;
-
-const KINDS = {
-  "application/pdf": "PDF", "application/vnd.google-apps.document": "Google Doc", "text/plain": "Text",
-  "text/markdown": "Markdown", "application/vnd.google-apps.folder": "Folder and everything in it",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
-};
-const kind = (mime) => KINDS[mime] || (mime.startsWith("image/") ? `${mime.slice(6).toUpperCase()} image` : "Not supported");
-const size = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
-
-function showPicked() {
-  const online = drive.connected();
-  const removed = [...syncedIds].some((id) => !picked.some((p) => p.id === id));
-  $("connection").textContent = !config.picker_ready
-    ? "The file picker is not set up yet. Add GOOGLE_CLIENT_ID and GOOGLE_API_KEY to .env (see the README), then restart the app."
-    : online ? "Connected to Google Drive. Only the files in this list are read."
-    : "Not connected. Sign in to browse your Drive and pick files, images or whole folders.";
-  $("pick").textContent = !online ? "Connect Google Drive" : picked.length ? "Select more files" : "Select files";
-  $("pick").className = online && picked.length ? "link" : "main";
-  $("pick").disabled = busy || !config.picker_ready;
-  $("sync-picked").hidden = !picked.length && !removed;
-  $("sync-picked").textContent = picked.length ? "Sync selected files" : "Remove them from the app";
-  $("sync-picked").disabled = busy;
-  $("clear-picked").hidden = !picked.length;
-  $("clear-picked").disabled = busy;
-  $("disconnect").hidden = !online;
-
-  $("picked").replaceChildren();
-  for (const item of picked) {
-    const row = add($("picked"), "li");
-    const file = files.find((f) => f.doc_id === item.id);
-    if (file?.image_url || item.thumb) addThumb(row, file?.image_url || item.thumb);
-    else addIcon(row, item.mime);
-    const text = add(row, "div", item.name);
-    const state = syncedIds.has(item.id) ? (file && file.status !== "indexed" ? file.reason : "Synced") : "Not synced yet";
-    add(text, "small", [kind(item.mime), item.size && size(item.size), state].filter(Boolean).join(", "));
-    add(text, "small", `ID ${item.id}`);
-    const remove = add(row, "button", "Remove", "link");
-    remove.type = "button";
-    remove.disabled = busy;
-    remove.setAttribute("aria-label", `Remove ${item.name}`);
-    remove.onclick = () => { picked = picked.filter((p) => p !== item); showPicked(); };
-  }
-}
-
-const say = (text) => { $("drive-status").textContent = text; };
-
-$("open-drive").onclick = $("empty").onclick = () => { showPicked(); $("drive").showModal(); };
-$("close-drive").onclick = () => $("drive").close();
-$("clear-picked").onclick = () => { picked = []; showPicked(); };
-$("disconnect").onclick = () => { drive.disconnect(); showPicked(); };
-
-$("pick").onclick = async () => {
-  say("");
-  try {
-    await drive.connect();
-    $("drive").close(); // Google's window would open behind the dialog
-    const chosen = await drive.pick();
-    const fresh = chosen.filter((c) => !picked.some((p) => p.id === c.id));
-    picked = [...picked, ...fresh];
-    for (const item of fresh.filter((c) => c.mime.startsWith("image/"))) {
-      drive.thumbnail(item.id).then((src) => { if (src) { item.thumb = src; showPicked(); } });
-    }
-  } catch (error) {
-    say(error.message);
-  }
-  showPicked();
-  if (!$("drive").open) $("drive").showModal();
-};
-
-const COUNTS = {
-  files_found: "Files selected", failures: "Problems",
-  documents_downloaded: "Documents downloaded", images_downloaded: "Images downloaded",
-  documents_processed: "Documents processed", images_processed: "Images processed",
-  chunks_created: "Chunks created", embeddings_generated: "Embeddings generated",
-};
-
-function showProgress(progress) {
-  $("counts").replaceChildren();
-  for (const [key, label] of Object.entries(COUNTS)) {
-    add($("counts"), "dt", label);
-    add($("counts"), "dd", String(progress[key] ?? 0));
-  }
-}
-
-$("sync-picked").onclick = async () => {
-  busy = true;
-  say("Syncing. Each new image takes several seconds.");
-  $("progress").hidden = false;
-  $("bar").removeAttribute("value");
-  showProgress({});
-  showPicked();
-  const ids = picked.map((p) => p.id);
-  try {
-    const token = ids.length ? await drive.connect() : "";
-    const message = await runSync(() => call("/drive/sync", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-drive-token": token },
-      body: JSON.stringify({ file_ids: ids }),
-    }), showProgress);
-    await loadPicked();
-    say(message);
-  } catch (error) {
-    say(error.message);
-  }
-  $("bar").value = 1;
-  busy = false;
-  showPicked();
-};
-
-async function loadPicked() {
-  const thumbs = new Map(picked.map((p) => [p.id, p.thumb]));
-  picked = (await call("/drive/selection")).map((p) => ({ ...p, thumb: thumbs.get(p.id) }));
-  syncedIds = new Set(picked.map((p) => p.id));
-}
-
-// ---------- Questions ----------
-
-const wordsIn = (text) => text.toLowerCase().replace(/(\d),(?=\d)/g, "$1").match(/[a-z0-9]+/g) || [];
-
-// Marks the parts of the source whose words also appear in the answer
-function showExcerpt(parent, text, answer) {
-  const answered = new Set(wordsIn(answer));
-  const excerpt = add(parent, "div", "", "excerpt");
-  for (const line of text.split("\n").slice(1).filter(Boolean)) {
-    if (/^[^.:]{1,60}:$/.test(line)) { // a heading inside a short document
-      add(excerpt, "p", line.slice(0, -1), "label");
-      continue;
-    }
-    const p = add(excerpt, "p");
-    for (const part of line.split(/(?<=[.;]) /)) {
-      const words = wordsIn(part);
-      const shared = words.filter((w) => answered.has(w)).length;
-      const sameNumbers = words.every((w) => answered.has(w) || !/^\d+$/.test(w));
-      const matches = words.length > 2 && sameNumbers && shared / words.length >= 0.6;
-      add(p, matches ? "mark" : "span", part);
-      p.append(" ");
-    }
-  }
-  if (!excerpt.children.length) add(excerpt, "p", text);
-}
-
-function showImages(parent, sources) {
-  if (!sources.length) return;
-  const gallery = add(parent, "div", "", "gallery");
-  for (const source of sources) {
-    const figure = add(gallery, "figure");
-    const link = Object.assign(add(figure, "a"), { href: source.image_url, target: "_blank" });
-    Object.assign(add(link, "img"), { src: source.image_url, alt: `Preview of ${source.file_name}` });
-    const caption = add(figure, "figcaption");
-    add(caption, "span", source.file_name);
-    driveLink(caption, source);
-  }
-}
-
-function driveLink(parent, source) {
-  if (!source.link.startsWith("https://")) return;
-  Object.assign(add(parent, "a", "Open in Drive"), { href: source.link, target: "_blank", rel: "noopener" });
-}
-
-function showDocument(parent, source, answer) {
-  const details = add(parent, "details");
-  const summary = add(details, "summary");
-  addIcon(summary, files.find((f) => f.doc_id === source.doc_id)?.mime);
-  add(summary, "b", source.file_name);
-  add(summary, "small", [source.section, source.page && `page ${source.page}`].filter(Boolean).join(", "));
-  showExcerpt(details, source.text, answer);
-  driveLink(details, source);
-}
-
-async function ask(query) {
-  $("send").disabled = true;
-  document.body.classList.remove("start");
-  const entry = add($("talk"), "section", "", "entry column");
-  add(entry, "h2", query);
-  const reply = add(entry, "p", "Looking through your files…", "reply waiting");
-  entry.scrollIntoView({ block: "start" });
-  try {
-    const body = { query };
-    if (onlyFile) body.filters = { doc_ids: [onlyFile.doc_id], include_archived: true };
-    const result = await call("/ask", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    reply.textContent = result.answer;
-    showImages(entry, result.citations.filter((c) => c.type === "image"));
-    for (const c of result.citations.filter((c) => c.type !== "image")) showDocument(entry, c, result.answer);
-  } catch (error) {
-    reply.textContent = error.message;
-  }
-  reply.className = "reply";
-  $("send").disabled = false;
-  entry.scrollIntoView({ block: "start" });
-}
-
-$("form").onsubmit = (event) => {
-  event.preventDefault();
-  const query = $("query").value.trim();
-  if (query.length < 2 || $("send").disabled) return;
-  $("query").value = "";
-  ask(query);
-};
-
-try {
-  config = await call("/drive/config");
-  $("sync").hidden = !config.folder_sync;
-  if (config.picker_ready) drive.prepare(config);
-  await loadFiles();
-  await loadPicked();
-} catch (error) {
-  $("status").textContent = error.message;
-}
-</script>
 </body>
 </html>

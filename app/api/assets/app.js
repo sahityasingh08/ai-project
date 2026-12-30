@@ -1,0 +1,468 @@
+import * as drive from "/assets/drive.js";
+
+const $ = (id) => document.getElementById(id);
+let files = [];
+let onlyFile = null; // the file that questions are limited to
+
+// Text always goes in through textContent, so a document cannot add HTML to the page
+function add(parent, tag, text = "", className = "") {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  if (className) el.className = className;
+  if (tag === "button") el.type = "button";
+  parent.append(el);
+  return el;
+}
+
+async function call(url, options) {
+  const response = await fetch(url, options).catch(() => {
+    throw new Error("Can't reach the server. Check that the app is running.");
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Check the server log.");
+  }
+  return data;
+}
+
+// ---------- Files ----------
+
+const ICONS = {
+  "application/pdf": "pdf",
+  "application/vnd.google-apps.folder": "folder",
+  "application/vnd.google-apps.document": "doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "word",
+};
+
+function addIcon(parent, mime) {
+  const img = add(parent, "img", "", "icon");
+  img.src = `/assets/${ICONS[mime] || (mime?.startsWith("image/") ? "picture" : "text")}.svg`;
+  img.alt = "";
+}
+
+function addThumb(parent, src) {
+  const img = add(parent, "img", "", "thumb");
+  Object.assign(img, { src, alt: "", loading: "lazy", referrerPolicy: "no-referrer" });
+  return img;
+}
+
+const nice = (name) => {
+  const text = name.replace(/\.[a-z]{2,5}$/i, "").replaceAll("_", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+async function loadFiles() {
+  files = await call("/documents");
+  const usable = files.filter((f) => f.status === "indexed");
+  onlyFile = usable.find((f) => f.doc_id === onlyFile?.doc_id) || null;
+  const empty = !usable.length;
+  $("title").textContent = empty ? "Add your first files" : "What do you need to know?";
+  $("hint").textContent = empty
+    ? "Choose documents, images or whole folders from Google Drive, then ask anything about them."
+    : "Ask about all your files, or start with one of these.";
+  $("empty-add").hidden = !empty;
+  $("form").hidden = empty;
+  if (!$("status").textContent && files.length) $("status").textContent = `${usable.length} files ready`;
+  showCards(usable.filter((f) => !f.folder.startsWith("Archive")));
+  showFiles();
+  showScope();
+}
+
+// A few files to start with: the ones with the most in them
+function showCards(usable) {
+  const pictures = usable.filter((f) => f.image_url).sort((a, b) => b.image.details.length - a.image.details.length).slice(0, 3);
+  const texts = usable.filter((f) => !f.image_url).sort((a, b) => b.chunks - a.chunks).slice(0, 6 - pictures.length);
+  $("cards").replaceChildren();
+  for (const file of [...texts, ...pictures]) {
+    const card = add($("cards"), "button", "", "card");
+    const view = add(card, "span", "", "view");
+    if (file.image_url) Object.assign(add(view, "img"), { src: file.image_url, alt: "" });
+    else addIcon(view, file.mime);
+    add(card, "b", nice(file.file_name));
+    add(card, "small", file.folder.split("/").pop().replaceAll("_", " ") || "Main folder");
+    card.onclick = () => limitTo(file);
+  }
+}
+
+let shownKind = "All";
+const isKind = { All: () => true, Documents: (f) => !f.mime.startsWith("image/"), Images: (f) => f.mime.startsWith("image/") };
+
+function showFiles() {
+  $("kinds").replaceChildren();
+  for (const kind of Object.keys(isKind)) {
+    const button = add($("kinds"), "button", `${kind} ${files.filter(isKind[kind]).length}`);
+    button.setAttribute("aria-pressed", kind === shownKind);
+    button.onclick = () => { shownKind = kind; showFiles(); };
+  }
+  const wanted = $("filter").value.trim().toLowerCase();
+  const shown = files.filter(isKind[shownKind]).filter((f) => `${f.folder}/${f.file_name}`.toLowerCase().includes(wanted));
+  $("files").replaceChildren();
+  if (!shown.length) add($("files"), "p", files.length ? "No file matches." : "No files yet.", "none");
+  for (const folder of new Set(shown.map((f) => f.folder))) {
+    add($("files"), "h3", (folder || "Main folder").replaceAll("_", " "));
+    for (const file of shown.filter((f) => f.folder === folder)) {
+      const works = file.status === "indexed";
+      const row = add($("files"), works ? "button" : "div", "", "file");
+      if (file.image_url) addThumb(row, file.image_url);
+      else addIcon(row, file.mime);
+      const name = add(row, "span", file.file_name);
+      name.title = file.file_name;
+      if (works) {
+        row.setAttribute("aria-pressed", file.doc_id === onlyFile?.doc_id);
+        row.onclick = () => limitTo(file.doc_id === onlyFile?.doc_id ? null : file);
+      } else add(name, "small", file.reason);
+    }
+  }
+}
+
+function showScope() {
+  $("heading").textContent = onlyFile ? onlyFile.file_name : "All files";
+  $("scope").hidden = !onlyFile;
+  $("scope").replaceChildren();
+  $("query").placeholder = !onlyFile ? "Ask a question"
+    : onlyFile.image_url ? "What does this image show?" : `Ask about ${nice(onlyFile.file_name)}`;
+  if (!onlyFile) return;
+  if (onlyFile.image_url) addThumb($("scope"), onlyFile.image_url);
+  else addIcon($("scope"), onlyFile.mime);
+  add($("scope"), "span", `Asking only ${onlyFile.file_name}`);
+  add($("scope"), "button", "Ask all files", "link").onclick = () => limitTo(null);
+}
+
+function limitTo(file) {
+  onlyFile = file;
+  showScope();
+  showFiles();
+  showSidebar(false);
+  $("query").focus();
+}
+
+function showSidebar(open) {
+  document.body.classList.toggle("files", open);
+  $("shade").hidden = !open;
+}
+
+$("filter").oninput = showFiles;
+$("open-sidebar").onclick = () => { showSidebar(true); $("close-sidebar").focus(); };
+$("close-sidebar").onclick = $("shade").onclick = () => showSidebar(false);
+
+// Starts a sync, reports every step, and gives a sentence about the result
+async function runSync(start, onProgress = () => {}) {
+  let job = await start();
+  while (job.status === "running") {
+    onProgress(job.progress);
+    await new Promise((done) => setTimeout(done, 700));
+    job = await call(`/sync-drive/${job.job_id}`);
+  }
+  onProgress(job.progress);
+  if (job.error) throw new Error(job.error);
+  await loadFiles();
+  const changes = ["added", "updated", "renamed", "deleted", "skipped", "failed"]
+    .filter((k) => job.result[k]).map((k) => `${job.result[k]} ${k}`);
+  return changes.length ? `Synced: ${changes.join(", ")}` : "Synced. Nothing has changed.";
+}
+
+$("sync").onclick = async () => {
+  $("sync").disabled = true;
+  $("sync").classList.add("turning");
+  $("status").textContent = "Syncing…";
+  $("status").textContent = await runSync(() => call("/sync-drive", { method: "POST" })).catch((e) => e.message);
+  $("sync").classList.remove("turning");
+  $("sync").disabled = false;
+};
+
+// ---------- Google Drive ----------
+
+let config;
+let picked = [];           // what is in the list
+let syncedIds = new Set(); // what the server has from the last sync of this list
+let busy = false;
+
+const KINDS = {
+  "application/pdf": "PDF", "application/vnd.google-apps.document": "Google Doc", "text/plain": "Text",
+  "text/markdown": "Markdown", "application/vnd.google-apps.folder": "Folder and everything in it",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
+};
+const kind = (mime) => KINDS[mime] || (mime.startsWith("image/") ? `${mime.slice(6).toUpperCase()} image` : "Not supported");
+const size = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+
+function showPicked() {
+  const online = drive.connected();
+  const removed = [...syncedIds].some((id) => !picked.some((p) => p.id === id));
+  $("connection").textContent = !config.picker_ready
+    ? "The file picker is not set up yet. Add GOOGLE_CLIENT_ID and GOOGLE_API_KEY to .env (see the README), then restart the app."
+    : online ? "Connected to Google Drive. Only the files in this list are read."
+    : "Not connected. Sign in to browse your Drive and pick files, images or whole folders.";
+  $("pick").textContent = !online ? "Connect Google Drive" : picked.length ? "Select more files" : "Select files";
+  $("pick").className = online && picked.length ? "link" : "main";
+  $("pick").disabled = busy || !config.picker_ready;
+  $("sync-picked").hidden = !picked.length && !removed;
+  $("sync-picked").textContent = picked.length ? "Sync selected files" : "Remove them from the app";
+  $("sync-picked").disabled = busy;
+  $("clear-picked").hidden = !picked.length;
+  $("clear-picked").disabled = busy;
+  $("disconnect").hidden = !online;
+
+  $("picked").replaceChildren();
+  for (const item of picked) {
+    const row = add($("picked"), "li");
+    const file = files.find((f) => f.doc_id === item.id);
+    if (file?.image_url || item.thumb) addThumb(row, file?.image_url || item.thumb);
+    else addIcon(row, item.mime);
+    const text = add(row, "div", item.name);
+    const state = syncedIds.has(item.id) ? (file && file.status !== "indexed" ? file.reason : "Synced") : "Not synced yet";
+    add(text, "small", [kind(item.mime), item.size && size(item.size), state].filter(Boolean).join(", "));
+    add(text, "small", `ID ${item.id}`);
+    const remove = add(row, "button", "Remove", "link");
+    remove.type = "button";
+    remove.disabled = busy;
+    remove.setAttribute("aria-label", `Remove ${item.name}`);
+    remove.onclick = () => { picked = picked.filter((p) => p !== item); showPicked(); };
+  }
+}
+
+const say = (text) => { $("drive-status").textContent = text; };
+
+$("open-drive").onclick = $("empty-add").onclick = () => { showPicked(); $("drive").showModal(); };
+$("close-drive").onclick = () => $("drive").close();
+$("clear-picked").onclick = () => { picked = []; showPicked(); };
+$("disconnect").onclick = () => { drive.disconnect(); showPicked(); };
+
+$("pick").onclick = async () => {
+  say("");
+  try {
+    await drive.connect();
+    $("drive").close(); // Google's window would open behind the dialog
+    const chosen = await drive.pick();
+    const fresh = chosen.filter((c) => !picked.some((p) => p.id === c.id));
+    picked = [...picked, ...fresh];
+    for (const item of fresh.filter((c) => c.mime.startsWith("image/"))) {
+      drive.thumbnail(item.id).then((src) => { if (src) { item.thumb = src; showPicked(); } });
+    }
+  } catch (error) {
+    say(error.message);
+  }
+  showPicked();
+  if (!$("drive").open) $("drive").showModal();
+};
+
+const COUNTS = {
+  files_found: "Files selected", failures: "Problems",
+  documents_downloaded: "Documents downloaded", images_downloaded: "Images downloaded",
+  documents_processed: "Documents processed", images_processed: "Images processed",
+  chunks_created: "Chunks created", embeddings_generated: "Embeddings generated",
+};
+
+function showProgress(progress) {
+  $("counts").replaceChildren();
+  for (const [key, label] of Object.entries(COUNTS)) {
+    add($("counts"), "dt", label);
+    add($("counts"), "dd", String(progress[key] ?? 0));
+  }
+}
+
+$("sync-picked").onclick = async () => {
+  busy = true;
+  say("Syncing. Each new image takes several seconds.");
+  $("progress").hidden = false;
+  $("bar").removeAttribute("value");
+  showProgress({});
+  showPicked();
+  const ids = picked.map((p) => p.id);
+  try {
+    const token = ids.length ? await drive.connect() : "";
+    const message = await runSync(() => call("/drive/sync", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-drive-token": token },
+      body: JSON.stringify({ file_ids: ids }),
+    }), showProgress);
+    await loadPicked();
+    say(message);
+  } catch (error) {
+    say(error.message);
+  }
+  $("bar").value = 1;
+  busy = false;
+  showPicked();
+};
+
+async function loadPicked() {
+  const thumbs = new Map(picked.map((p) => [p.id, p.thumb]));
+  picked = (await call("/drive/selection")).map((p) => ({ ...p, thumb: thumbs.get(p.id) }));
+  syncedIds = new Set(picked.map((p) => p.id));
+}
+
+// ---------- Sources ----------
+
+const wordsIn = (text) => text.toLowerCase().replace(/(\d),(?=\d)/g, "$1").match(/[a-z0-9]+/g) || [];
+
+// Marks the parts of the source whose words also appear in the answer
+function showExcerpt(parent, text, answer) {
+  const answered = new Set(wordsIn(answer));
+  const excerpt = add(parent, "div", "", "excerpt");
+  for (const line of text.split("\n").slice(1).filter(Boolean)) {
+    if (/^[^.:]{1,60}:$/.test(line)) { // a heading inside a short document
+      add(excerpt, "p", line.slice(0, -1), "label");
+      continue;
+    }
+    const p = add(excerpt, "p");
+    for (const part of line.split(/(?<=[.;]) /)) {
+      const words = wordsIn(part);
+      const shared = words.filter((w) => answered.has(w)).length;
+      const sameNumbers = words.every((w) => answered.has(w) || !/^\d+$/.test(w));
+      const matches = words.length > 2 && sameNumbers && shared / words.length >= 0.6;
+      add(p, matches ? "mark" : "span", part);
+      p.append(" ");
+    }
+  }
+  if (!excerpt.children.length) add(excerpt, "p", text);
+}
+
+let openedBy = null; // the button that opened the panel
+
+function openSource(source, answer, button) {
+  if (openedBy === button) return closeSource();
+  openedBy?.setAttribute("aria-pressed", false);
+  openedBy = button;
+  button.setAttribute("aria-pressed", true);
+  $("panel-title").textContent = source.file_name;
+  const body = $("panel-body");
+  body.replaceChildren();
+  body.scrollTop = 0;
+  const image = files.find((f) => f.doc_id === source.doc_id)?.image;
+  const size = image && `${image.width} × ${image.height} pixels`;
+  const where = [source.folder.replaceAll("_", " "), source.section, source.page && `Page ${source.page}`, size];
+  add(body, "p", where.filter(Boolean).join(", "), "where");
+  if (source.type === "image") {
+    const link = Object.assign(add(body, "a", "", "big"), { href: source.image_url, target: "_blank" });
+    Object.assign(add(link, "img"), { src: source.image_url, alt: `Preview of ${source.file_name}` });
+    if (image) {
+      add(body, "p", image.description);
+      if (image.ocr_text) {
+        add(body, "h3", "Text in the image");
+        add(body, "p", image.ocr_text, "seen");
+      }
+    }
+  } else {
+    showExcerpt(body, source.text, answer);
+  }
+  if (source.link.startsWith("https://")) {
+    Object.assign(add(body, "a", "Open in Google Drive", "drive-link"), { href: source.link, target: "_blank", rel: "noopener" });
+  }
+  $("panel").hidden = false;
+  document.body.classList.add("with-source");
+}
+
+function closeSource() {
+  openedBy?.setAttribute("aria-pressed", false);
+  openedBy?.focus();
+  openedBy = null;
+  $("panel").hidden = true;
+  document.body.classList.remove("with-source");
+}
+
+$("close-panel").onclick = closeSource;
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || $("drive").open) return;
+  if (document.body.classList.contains("files")) showSidebar(false);
+  else if (!$("panel").hidden) closeSource();
+});
+
+function showSources(entry, result) {
+  const pictures = result.citations.filter((c) => c.type === "image");
+  if (pictures.length) {
+    const grid = add(entry, "div", "", "pictures");
+    for (const source of pictures) {
+      const button = add(grid, "button");
+      Object.assign(add(button, "img"), { src: source.image_url, alt: `Open ${source.file_name}` });
+      button.onclick = () => openSource(source, result.answer, button);
+    }
+  }
+  const row = add(entry, "div", "", "sources");
+  for (const source of result.citations) {
+    const button = add(row, "button", "", "source");
+    addIcon(button, files.find((f) => f.doc_id === source.doc_id)?.mime);
+    add(button, "span", source.file_name);
+    if (source.page) add(button, "small", `page ${source.page}`);
+    button.onclick = () => openSource(source, result.answer, button);
+  }
+  const copy = add(row, "button", "", "icon-button");
+  copy.innerHTML = '<svg><use href="#i-copy"/></svg>';
+  copy.title = "Copy answer";
+  copy.setAttribute("aria-label", "Copy answer");
+  copy.onclick = async () => {
+    await navigator.clipboard.writeText(`${result.answer}\n\nSources: ${result.sources.join(", ")}`);
+    copy.title = "Copied";
+    copy.style.color = "var(--blue)";
+    setTimeout(() => { copy.title = "Copy answer"; copy.style.color = ""; }, 1500);
+  };
+}
+
+// ---------- Questions ----------
+
+async function ask(query) {
+  $("send").disabled = true;
+  $("welcome").hidden = true;
+  $("new-chat").hidden = false;
+  const question = add($("messages"), "p", query, "question");
+  const entry = add($("messages"), "div", "", "answer");
+  const reply = add(entry, "p", "Searching your files", "reply waiting");
+  question.scrollIntoView({ block: "start" });
+  try {
+    const body = { query };
+    if (onlyFile) body.filters = { doc_ids: [onlyFile.doc_id], include_archived: true };
+    const result = await call("/ask", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    reply.textContent = result.answer;
+    reply.className = "reply";
+    if (result.citations.length) showSources(entry, result);
+  } catch (error) {
+    reply.textContent = error.message;
+    reply.className = "reply problem";
+  }
+  $("send").disabled = false;
+  question.scrollIntoView({ block: "start" });
+}
+
+$("new-chat").onclick = () => {
+  if ($("send").disabled) return; // an answer is on its way
+  $("messages").replaceChildren();
+  if (!$("panel").hidden) { openedBy = null; closeSource(); }
+  $("new-chat").hidden = true;
+  $("welcome").hidden = false;
+  limitTo(null);
+};
+
+function fitQuery() {
+  $("query").style.height = "auto";
+  $("query").style.height = `${$("query").scrollHeight}px`;
+}
+
+$("query").oninput = fitQuery;
+$("query").onkeydown = (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    $("form").requestSubmit();
+  }
+};
+
+$("form").onsubmit = (event) => {
+  event.preventDefault();
+  const query = $("query").value.trim();
+  if (query.length < 2 || $("send").disabled) return;
+  $("query").value = "";
+  fitQuery();
+  ask(query);
+};
+
+try {
+  config = await call("/drive/config");
+  $("sync").hidden = !config.folder_sync;
+  if (config.picker_ready) drive.prepare(config);
+  await loadFiles();
+  await loadPicked();
+} catch (error) {
+  $("status").textContent = error.message;
+}

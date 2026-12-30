@@ -2,7 +2,7 @@
 
 Ask questions about the documents and images in Google Drive and get answers with their sources.
 
-![The start page: your files stand in a folder, with the question box on its front](docs/start.jpg)
+![The start page: files on the left, a few to start with, and the question box](docs/start.jpg)
 
 ```bash
 curl localhost:8000/ask -H 'content-type: application/json' -d '{"query": "What is our refund policy?"}'
@@ -90,7 +90,7 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 
 ## Using it
 
-![An answer that compares a flowchart with a policy document](docs/answer.jpg)
+![An answer that compares a flowchart with a policy document, with the source open beside it](docs/answer.jpg)
 
 - **Choose files:** Add files > Connect Google Drive, pick files or whole folders, then Sync selected files. The app holds exactly what is in the list: remove a file and sync to take it out.
 - **Images:** JPG, PNG, WEBP, GIF, BMP, TIFF and HEIC are synced like documents. A new image takes several seconds, because the vision model describes it once.
@@ -100,7 +100,7 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 
 | Endpoint | What it does |
 |---|---|
-| `GET /` | The page: ask all files or pull one out of the folder; images show in the answer, and matching lines are highlighted |
+| `GET /` | The page: search the files, ask all of them or just one, and open a source beside the answer with matching lines highlighted |
 | `POST /sync-drive` | Starts a background sync and returns a job (202). `?wait=true` waits for the result |
 | `GET /sync-drive/{job_id}` | Job status, with counts of added, updated, renamed, deleted, skipped and failed files |
 | `POST /ask` | Answers a question |
