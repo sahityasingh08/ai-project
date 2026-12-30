@@ -17,6 +17,7 @@ from .schemas import (
     AskRequest,
     AskResponse,
     DocumentInfo,
+    DocumentText,
     DriveConfig,
     ImageResult,
     ImageSearch,
@@ -177,6 +178,17 @@ def documents(app: App, restricted: Restricted):
 def removed_documents(app: App, restricted: Restricted):
     """The files that were taken out by hand and can be put back."""
     return [f for f in app.state.removed().values() if restricted or not app.is_restricted(f["folder"])]
+
+
+@router.get("/documents/text", response_model=list[DocumentText])
+def document_texts(app: App, restricted: Restricted, include_archived: bool = False):
+    """The text of every file that can be used, for tools such as n8n that make their own chunks."""
+    files = {}
+    filters = Filters(allow_restricted=restricted, include_archived=include_archived)
+    for h in app.retriever.everything(filters):
+        file = files.setdefault(h.data["doc_id"], {**h.data, "texts": []})
+        file["texts"].append(h.data["chunk_text"])
+    return [{**f, "text": "\n\n".join(f["texts"])} for f in files.values()]
 
 
 @router.delete("/documents/{file_id}", status_code=204)

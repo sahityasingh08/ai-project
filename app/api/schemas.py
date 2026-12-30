@@ -163,3 +163,12 @@ class RemovedFile(BaseModel):
     name: str
     folder: str
     mime: str
+
+
+class DocumentText(BaseModel):
+    doc_id: str
+    file_name: str
+    folder: str
+    mime: str
+    link: str
+    text: str

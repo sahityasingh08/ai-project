@@ -161,7 +161,7 @@ class FakeVision(FakeChat):
             return {
                 "kind": "diagram", "description": f"A {colors[0]} approval diagram.",
                 "objects": ["box"], "details": "Manager approves, then finance pays.",
-                "text": f"Step {colors[0]}",
+                **({"text": f"Step {colors[0]}"} if "text" in schema["properties"] else {}),
             }  # fmt: skip
         self.prompts.append(user)
         self.seen.append(colors)

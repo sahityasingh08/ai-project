@@ -337,3 +337,12 @@ def test_json_files_are_read_without_their_secrets(client, drive):
     assert sync(client)["added"] == 1
     text = "\n".join(b.text for b in extract(flow, "application/json"))
     assert "nodes: Vector store" in text and "parameters > topK: 4" in text and "sk-1" not in text
+
+
+def test_texts_for_other_tools_leave_out_restricted_files(client, drive):
+    drive.file("a", "refund.txt", refund(14))
+    drive.file("s", "pay.txt", b"Salary bands\nThe top band is 5 million.", parent=drive.folder("Restricted"))
+    sync(client)
+    files = client.get("/documents/text").json()
+    assert [f["file_name"] for f in files] == ["refund.txt"] and "14 days" in files[0]["text"]
+    assert len(client.get("/documents/text", headers=HR).json()) == 2

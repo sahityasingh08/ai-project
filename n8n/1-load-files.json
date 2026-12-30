@@ -1,0 +1,395 @@
+{
+  "id": "aiProjectLoadFil",
+  "name": "AI Project 1: load files",
+  "nodes": [
+    {
+      "id": "about",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -250
+      ],
+      "parameters": {
+        "content": "## AI Project: load files\nTakes the text of every file in the app (PDF, Word, Google Docs, images, videos), cuts it into chunks, turns each chunk into a vector and saves it in Qdrant.\n\nNeeds: the app on port 8000, Ollama with `nomic-embed-text`, and Qdrant on port 6333. Change the addresses in **Settings**. Restricted files are left out.",
+        "width": 1500,
+        "height": 190
+      }
+    },
+    {
+      "id": "start",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "settings",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "app",
+              "name": "app",
+              "value": "http://host.docker.internal:8000",
+              "type": "string"
+            },
+            {
+              "id": "ollama",
+              "name": "ollama",
+              "value": "http://host.docker.internal:11434",
+              "type": "string"
+            },
+            {
+              "id": "qdrant",
+              "name": "qdrant",
+              "value": "http://host.docker.internal:6333",
+              "type": "string"
+            },
+            {
+              "id": "collection",
+              "name": "collection",
+              "value": "ai_project",
+              "type": "string"
+            },
+            {
+              "id": "embed_model",
+              "name": "embed_model",
+              "value": "nomic-embed-text",
+              "type": "string"
+            },
+            {
+              "id": "chat_model",
+              "name": "chat_model",
+              "value": "qwen2.5:7b",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "sync-google-drive",
+      "name": "Sync Google Drive",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.app }}/sync-drive?wait=true",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "get-the-text-of-all-files",
+      "name": "Get the text of all files",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Settings').first().json.app }}/documents/text",
+        "options": {
+          "timeout": 600000
+        }
+      }
+    },
+    {
+      "id": "split-into-chunks",
+      "name": "Split into chunks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Cuts the text of every file into chunks of about 900 characters, at paragraph ends, then at\n// sentence ends. The last sentences of a chunk are repeated in the next one, so nothing is lost at a cut.\nconst SIZE = 900, OVERLAP = 150, BATCH = 16;\n\nfunction cut(text) {\n  const parts = text.split(/\\n+/).flatMap((line) => (line.length > SIZE ? line.split(/(?<=[.!?;]) /) : [line]))\n    .flatMap((p) => p.match(new RegExp(`[\\\\s\\\\S]{1,${SIZE}}`, 'g')) || []);\n  const chunks = [];\n  let now = [];\n  const length = (list) => list.reduce((n, p) => n + p.length + 1, 0);\n  for (const part of parts) {\n    if (now.length && length(now) + part.length > SIZE) {\n      chunks.push(now.join('\\n'));\n      while (now.length && (length(now) > OVERLAP || length(now) + part.length > SIZE)) now.shift();\n    }\n    now.push(part);\n  }\n  if (now.length) chunks.push(now.join('\\n'));\n  return chunks;\n}\n\nconst chunks = [];\nfor (const { json: file } of $input.all()) {\n  if (!file.text) continue;\n  cut(file.text).forEach((text, i) => chunks.push({\n    id: chunks.length + 1, file: file.file_name, folder: file.folder, link: file.link, chunk: i, text,\n  }));\n}\nif (!chunks.length) throw new Error('No text found. Sync some files in the app first.');\n\nconst batches = [];\nfor (let i = 0; i < chunks.length; i += BATCH) batches.push({ json: { chunks: chunks.slice(i, i + BATCH) } });\nreturn batches;"
+      }
+    },
+    {
+      "id": "make-vectors",
+      "name": "Make vectors",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.ollama }}/api/embed",
+        "options": {
+          "timeout": 600000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $('Settings').first().json.embed_model, input: $json.chunks.map(c => 'search_document: ' + c.file + '\\n' + c.text) }) }}"
+      }
+    },
+    {
+      "id": "remove-the-old-vectors",
+      "name": "Remove the old vectors",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $('Settings').first().json.qdrant }}/collections/{{ $('Settings').first().json.collection }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "create-the-collection",
+      "name": "Create the collection",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('Settings').first().json.qdrant }}/collections/{{ $('Settings').first().json.collection }}",
+        "options": {
+          "timeout": 600000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ vectors: { size: $('Make vectors').first().json.embeddings[0].length, distance: 'Cosine' } }) }}"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "index-the-chunk-number",
+      "name": "Index the chunk number",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1600,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('Settings').first().json.qdrant }}/collections/{{ $('Settings').first().json.collection }}/index?wait=true",
+        "options": {
+          "timeout": 600000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ field_name: 'chunk', field_schema: 'integer' }) }}"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "pair-chunks-and-vectors",
+      "name": "Pair chunks and vectors",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Puts every vector together with its chunk\nconst batches = $('Split into chunks').all();\nreturn $('Make vectors').all().map((item, i) => ({\n  json: { points: batches[i].json.chunks.map((payload, k) => ({ id: payload.id, vector: item.json.embeddings[k], payload })) },\n}));"
+      }
+    },
+    {
+      "id": "save-in-qdrant",
+      "name": "Save in Qdrant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('Settings').first().json.qdrant }}/collections/{{ $('Settings').first().json.collection }}/points?wait=true",
+        "options": {
+          "timeout": 600000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ points: $json.points }) }}"
+      }
+    },
+    {
+      "id": "summary",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const chunks = $('Split into chunks').all().flatMap((b) => b.json.chunks);\nconst perFile = {};\nfor (const c of chunks) perFile[c.file] = (perFile[c.file] || 0) + 1;\nreturn [{ json: { files: Object.keys(perFile).length, chunks: chunks.length, chunks_per_file: perFile } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Sync Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sync Google Drive": {
+      "main": [
+        [
+          {
+            "node": "Get the text of all files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the text of all files": {
+      "main": [
+        [
+          {
+            "node": "Split into chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split into chunks": {
+      "main": [
+        [
+          {
+            "node": "Make vectors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make vectors": {
+      "main": [
+        [
+          {
+            "node": "Remove the old vectors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove the old vectors": {
+      "main": [
+        [
+          {
+            "node": "Create the collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create the collection": {
+      "main": [
+        [
+          {
+            "node": "Index the chunk number",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Index the chunk number": {
+      "main": [
+        [
+          {
+            "node": "Pair chunks and vectors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pair chunks and vectors": {
+      "main": [
+        [
+          {
+            "node": "Save in Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save in Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

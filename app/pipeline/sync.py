@@ -3,7 +3,7 @@
 import logging
 import threading
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import replace
 
 from ..connectors.base import Connector, ConnectorError, RemoteFile
@@ -93,9 +93,12 @@ class Syncer:
             else:
                 result["unchanged"] += 1
 
-        # Download and parse in parallel; embed and store one file at a time
+        # Download and parse in parallel; embed and store one file at a time, as soon as it is read.
+        # Videos start last, so that nothing waits for them.
+        to_process.sort(key=lambda f: ("documents", "", "images", "videos").index(_kind(f.mime)))
         with ThreadPoolExecutor(self.settings.sync_workers) as pool:
-            for file, document, vector, problem in pool.map(self._read, to_process):
+            for reading in as_completed([pool.submit(self._read, f) for f in to_process]):
+                file, document, vector, problem = reading.result()
                 old = known.get(file.id)
                 if problem:
                     result[self._save_problem(file, old, problem)] += 1

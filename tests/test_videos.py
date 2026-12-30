@@ -1,6 +1,7 @@
 """Video recordings, through the API, with fake models and small real video files."""
 
 import io
+import time
 
 import av
 import pytest
@@ -121,3 +122,22 @@ def test_sound_is_ready_for_whisper(tmp_path):
     path.write_bytes(video(seconds=4))
     sound = _sound(path)
     assert sound.dtype == "float32" and len(sound) == pytest.approx(4 * 16000, rel=0.1)
+
+
+def test_other_files_do_not_wait_for_a_video(client, drive, services):
+    drive.file("v", "v.mp4", video(), "video/mp4")
+    drive.file("t", "a.txt", b"The office opens at nine.")
+    ready = []
+    hear = services.video_reader.transcriber.transcribe
+
+    def slow(path):
+        for _ in range(100):  # the text file must be stored while the video is still being read
+            ready[:] = [d["file_name"] for d in client.get("/documents").json()]
+            if ready:
+                break
+            time.sleep(0.05)
+        return hear(path)
+
+    services.video_reader.transcriber.transcribe = slow
+    sync(client)
+    assert ready == ["a.txt"] and len(client.get("/documents").json()) == 2

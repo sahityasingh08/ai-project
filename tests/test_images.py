@@ -2,10 +2,12 @@
 
 import io
 
+import httpx
 import pytest
 from PIL import Image
 
 from app.connectors.drive import FOLDER, PickedDrive
+from app.llm.ollama import OllamaChat
 from app.processing.extract import UnreadableFile
 from app.processing.images import read_image
 from app.search.base import Filters
@@ -224,3 +226,15 @@ def test_vectors_survive_a_restart(tmp_path):
     hits = again.by_vector([0.0, 1.0], Filters(), 5)
     assert [h.data["doc_id"] for h in hits] == ["b"] and hits[0].similarity == 1
     assert len(list(tmp_path.glob("*.faiss"))) == 1
+
+
+def test_a_dropped_request_is_sent_again(monkeypatch):
+    replies = [500, 200]
+
+    def post(url, json, timeout):
+        body = {"message": {"content": '{"ok": true}'}}
+        return httpx.Response(replies.pop(0), json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr("app.llm.ollama.httpx.post", post)
+    monkeypatch.setattr("app.llm.ollama.time.sleep", lambda s: None)
+    assert OllamaChat("http://x", "m").ask_json("", "", {}) == {"ok": True} and not replies

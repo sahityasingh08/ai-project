@@ -72,10 +72,14 @@ class Retriever:
             images = self.search_images(query, filters, MAX_IMAGES)
         return Evidence([h for h in hits if h not in found], images[:MAX_IMAGES])
 
+    def everything(self, filters: Filters) -> list[Hit]:
+        """All chunks, file by file and in the order of the text."""
+        hits = self.indexes.text.by_vector(self.embedder.embed_query("overview"), filters, 10_000)
+        return sorted(hits, key=lambda h: (h.data["folder"], h.data["file_name"], h.data["doc_id"], h.data["chunk_no"]))
+
     def overview(self, filters: Filters, top_k: int) -> Evidence:
         """How each file begins. For one file, its first chunks."""
-        hits = self.indexes.text.by_vector(self.embedder.embed_query("overview"), filters, 10_000)
-        hits.sort(key=lambda h: (h.data["folder"], h.data["file_name"], h.data["chunk_no"]))
+        hits = self.everything(filters)
         if not filters.include_archived:
             hits = _only_current(hits)
         if len({h.data["doc_id"] for h in hits}) == 1:

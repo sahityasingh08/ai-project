@@ -104,6 +104,15 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 - **What is in there?** "What do these files contain?" gives one sentence about each file (up to 15).
 - **Ask:** "Find images showing flowcharts", "What does the refund chart show for Q3?", "Does the refund flow diagram agree with the refund policy?"
 
+## The same in n8n
+
+`n8n/` holds two workflows that build a second question-answering pipeline on Qdrant, with every step visible. Import both files in n8n, then run them in this order:
+
+1. **Load files** syncs Drive, gets the text of every file from the app, cuts it into chunks of about 900 characters with overlap, makes a vector of each chunk (`nomic-embed-text`) and saves them in Qdrant.
+2. **Answer questions** has a chat. It finds the closest chunks, answers only from them with the file names, and says so when the files do not have the answer. **Try test questions** runs six at once.
+
+They need n8n and Qdrant (port 6333) in Docker, `ollama pull nomic-embed-text`, and no saved credentials. The addresses are in the **Settings** step.
+
 ## API
 
 | Endpoint | What it does |
@@ -119,6 +128,7 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 | `GET /images/{file_id}` | Preview of a synced image |
 | `GET /videos/{file_id}` | A synced video, in parts, so a player can jump to any second |
 | `GET /documents` | Every file with its status, and the reason if it could not be used |
+| `GET /documents/text` | The text of every readable file, for tools such as n8n |
 | `DELETE /documents/{file_id}` | Takes a file out of the app. It stays in Drive, and syncs leave it out |
 | `GET /documents/removed`, `POST /documents/{file_id}/restore` | The files that were taken out, and letting the next sync bring one back |
 

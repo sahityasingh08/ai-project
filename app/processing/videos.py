@@ -7,6 +7,7 @@ point to the right moment.
 import hashlib
 import math
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import av
@@ -91,12 +92,12 @@ class VideoReader:
     def read(self, path: Path, name: str) -> tuple[Document, dict, Image.Image | None]:
         """The searchable text, the facts to show, and a picture for the file list."""
         duration, has_sound, frames = _look(path, self.max_frames)
-        speech = self._speech(path) if has_sound else {"language": "", "lines": []}
-        scenes = []
-        for second, pixels in frames:
-            sha = hashlib.sha256(pixels.tobytes()).hexdigest()
-            picture = Picture(pixels, *pixels.size, sha, {})
-            scenes.append((second, self.image_reader.describe(picture)))
+        # Speech runs on the processor and the vision model on the graphics chip, so do both at
+        # once. Two frames at a time: one is scanned for text while the model looks at the next.
+        with ThreadPoolExecutor(1) as ears, ThreadPoolExecutor(2) as eyes:
+            hearing = ears.submit(self._speech, path) if has_sound else None
+            scenes = list(eyes.map(self._scene, frames))
+            speech = hearing.result() if hearing else {"language": "", "lines": []}
         if not scenes and not speech["lines"]:
             raise UnreadableFile("Video has no picture and no speech")
         about = {
@@ -107,6 +108,11 @@ class VideoReader:
         }
         poster = frames[0][1] if frames else None
         return _document(name, duration, speech["lines"], scenes), about, poster
+
+    def _scene(self, frame):
+        second, pixels = frame
+        sha = hashlib.sha256(pixels.tobytes()).hexdigest()
+        return second, self.image_reader.describe(Picture(pixels, *pixels.size, sha, {}), quick=True)
 
     def _speech(self, path: Path) -> dict:
         with path.open("rb") as file:

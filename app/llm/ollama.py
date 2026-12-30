@@ -1,4 +1,5 @@
 import json
+import time
 
 import httpx
 
@@ -26,6 +27,9 @@ class OllamaChat:
         }
         try:
             r = httpx.post(f"{self.url}/api/chat", json=body, timeout=300)
+            if r.status_code >= 500:  # Ollama sometimes drops a request: one more try
+                time.sleep(1)
+                r = httpx.post(f"{self.url}/api/chat", json=body, timeout=300)
             r.raise_for_status()
             return json.loads(r.json()["message"]["content"])
         except httpx.HTTPError as e:
