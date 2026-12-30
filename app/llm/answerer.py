@@ -25,7 +25,7 @@ SYSTEM_IMAGES = (
     SYSTEM
     + """
 8. Sources marked IMAGE are pictures. The pictures themselves are attached, in the same order. Look at them: if a picture and its written description disagree, trust the picture.
-9. If the question asks to find or show images, answer with one sentence for each picture that really matches, and begin that sentence with its file name, such as "plan.png shows ...". For an image "related to" something, a picture about the same subject matches. Leave out pictures that do not match. If none matches, set "found" to false.
+9. If the question asks to find or show images, pick the pictures that really match; for an image "related to" something, a picture about the same subject matches. Answer with one sentence for each picked picture and begin every sentence with its file name, such as "plan.png shows ...". Leave out the others. If none matches, set "found" to false.
 10. If the question compares a document with a picture, use both and say what agrees and what differs."""
 )
 
