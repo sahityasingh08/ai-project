@@ -92,6 +92,10 @@ class OpenSearchIndex:
         }
         return [Hit(h["_id"], h["_source"]) for h in self._search(query, size)]
 
+    def beginnings(self) -> dict[str, str]:
+        hits = self._search({"term": {"chunk_no": 0}}, 10_000)
+        return {h["_source"]["doc_id"]: h["_source"]["chunk_text"] for h in hits}
+
     def _search(self, query, size):
         body = {"size": size, "query": query, "_source": {"excludes": ["embedding"]}}
         try:

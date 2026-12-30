@@ -106,6 +106,10 @@ class FaissIndex:
             and (not f.file_type or (f.file_type == "image") == r["mime"].startswith("image/"))
         }
 
+    def beginnings(self) -> dict[str, str]:
+        with self._lock:
+            return {r["doc_id"]: r["chunk_text"] for r in self.rows.values() if r["chunk_no"] == 0}
+
     def _hit(self, i, similarity=None):
         row = self.rows[i]
         return Hit(f"{row['doc_id']}:{row['chunk_no']}", dict(row), similarity)

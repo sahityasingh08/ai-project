@@ -153,9 +153,11 @@ def sync_picked(body: PickedSync, app: App, x_drive_token: Annotated[str, Header
 def documents(app: App, restricted: Restricted):
     """Every synced file, with the reason if it could not be used."""
     images, videos = app.state.images(), app.state.videos()
+    begins = app.indexes.text.beginnings()
     return [
         {
             **f,
+            "begins": begins.get(f["id"], "")[:420],
             "archived": app.is_archived(f["folder"]),
             "doc_id": f["id"],
             "file_name": f["name"],

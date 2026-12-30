@@ -150,6 +150,7 @@ class DocumentInfo(BaseModel):
     warnings: list[str]
     chunks: int
     modified: str
+    begins: str = Field(description="The first words, for the preview on the page")
     archived: bool = Field(description="In one of the ARCHIVE_FOLDERS")
     image: ImageAbout | None = None
     image_url: str = Field("", description="A preview of an image, or a frame of a video")

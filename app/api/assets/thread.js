@@ -1,12 +1,12 @@
-// Light that travels over the page: from the question to the board, and from the board to the sources.
+// A red thread, pinned to a file on the table and to its source below the answer.
 
-const canvas = document.getElementById("sparks");
+const canvas = document.getElementById("threads");
 const ctx = canvas.getContext("2d");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let beams = [], waiting = 0;
 
-// A beam runs through these points of the page, like a wire
-export function beam(points, { delay = 0, time = 650, onArrive } = {}) {
+// It runs through these points of the page
+export function thread(points, { delay = 0, time = 650, onArrive } = {}) {
   if (still.matches || document.hidden) return onArrive?.();
   beams.push({
     points, start: performance.now() + delay, time, onArrive,
@@ -32,26 +32,34 @@ function draw(now) {
     const lengths = b.points.slice(1).map((p, i) => Math.hypot(p.x - b.points[i].x, p.y - b.points[i].y));
     const whole = lengths.reduce((a, n) => a + n, 0);
     const line = new Path2D();
-    b.points.forEach((p, i) => (i ? line.lineTo(p.x, p.y) : line.moveTo(p.x, p.y)));
+    b.points.forEach((p, i) => {
+      if (!i) return line.moveTo(p.x, p.y);
+      const next = b.points[i + 1];
+      if (next) line.arcTo(p.x, p.y, next.x, next.y, 12); else line.lineTo(p.x, p.y);
+    });
     const reached = whole * Math.min(1, 1 - (1 - t) ** 3);
-    ctx.globalAlpha = t < 1 ? 1 : Math.max(0, 1 - (t - 1) * 0.9);
-    // a wide faint line, then a thin bright one, then the white head
-    for (const [width, colour] of [[9, "rgb(57 255 20 / .16)"], [2, "#39ff14"]]) {
+    ctx.globalAlpha = t < 1 ? 1 : Math.min(1, Math.max(0, 1 - (t - 2.5) * 1.5));
+    ctx.lineCap = "round";
+    for (const [width, colour] of [[4, "#7d2013"], [2.2, "#e2553c"]]) {
       ctx.lineWidth = width;
       ctx.strokeStyle = colour;
       ctx.setLineDash([reached, whole + 1]);
       ctx.stroke(line);
     }
-    if (t < 1) {
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "#f4f8f3";
-      ctx.setLineDash([14, whole + 20]);
-      ctx.lineDashOffset = -Math.max(0, reached - 14);
-      ctx.stroke(line);
-      ctx.lineDashOffset = 0;
+    const [pin, end] = [b.points[0], b.points.at(-1)];
+    ctx.setLineDash([]);
+    for (const p of t < 1 ? [pin] : [pin, end]) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 5, 0, 7);
+      ctx.fillStyle = "#e2553c";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(p.x - 1.5, p.y - 1.5, 1.5, 0, 7);
+      ctx.fillStyle = "#ffd9c9";
+      ctx.fill();
     }
   }
   ctx.globalAlpha = 1;
-  beams = beams.filter((b) => (now - b.start) / b.time < 2.1);
+  beams = beams.filter((b) => (now - b.start) / b.time < 3.2);
   waiting = beams.length ? requestAnimationFrame(draw) : 0;
 }

@@ -2,7 +2,7 @@
 
 Ask questions about the documents, images and video recordings in Google Drive and get answers with their sources.
 
-![The start page: a wall of lights, one for each piece of text in the files, above the question box](docs/start.jpg)
+![The start page: every file lies on a table as a sheet, a photo or a strip of film, above the question box](docs/start.jpg)
 
 [Watch the full demo](docs/demo.mp4)
 
@@ -98,7 +98,7 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 - **Documents:** PDF, Word, Google Docs, text, Markdown and JSON. Values in JSON that look like passwords or keys are left out.
 - **Images:** JPG, PNG, WEBP, GIF, BMP, TIFF and HEIC are synced like documents. A new image takes several seconds, because the vision model describes it once.
 - **Videos:** MP4, MOV, WEBM, MKV, AVI, MPEG and 3GP up to 500 MB (`MAX_VIDEO_MB`). Speech is transcribed and up to 8 frames are described. An answer opens the video at the right second.
-- **The wall of lights:** every block is one piece of text in the index. It sweeps while a question is searched, then the pieces behind the answer light up and a wire of light runs from each one to its source. Click a file's blocks to ask only that file.
+- **The table:** every file lies on it as what it is: a stamped PDF, a sheet, a notepad, a photo print, a strip of film or graph paper for JSON. Drag files around, or click one to ask only that file. After an answer, a red thread runs from the file to its source.
 - **Remove a file:** point at it in the list and click the cross. It stays in Google Drive, and "Put back" under "removed files" brings it back.
 - **Sync numbers:** the left side counts files found, downloaded and processed while a sync runs, and keeps the numbers of the last one.
 - **What is in there?** "What do these files contain?" gives one sentence about each file (up to 15).

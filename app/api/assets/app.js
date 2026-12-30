@@ -1,6 +1,6 @@
-import { Board } from "/assets/board.js";
+import { Desk } from "/assets/desk.js";
 import * as drive from "/assets/drive.js";
-import { beam, middle } from "/assets/sparks.js";
+import { thread, middle } from "/assets/thread.js";
 
 const $ = (id) => document.getElementById(id);
 let files = [];
@@ -32,6 +32,7 @@ async function call(url, options) {
 
 const ICONS = {
   "application/pdf": "pdf",
+  "application/json": "json",
   "application/vnd.google-apps.folder": "folder",
   "application/vnd.google-apps.document": "doc",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "word",
@@ -58,7 +59,7 @@ const nice = (name) => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
-const board = new Board($("board"), $("tip"), (file) => limitTo(file.doc_id === onlyFile?.doc_id ? null : file));
+const desk = new Desk($("desk"), $("tip"), (file) => limitTo(file.doc_id === onlyFile?.doc_id ? null : file));
 
 async function loadFiles() {
   const [fresh, out] = await Promise.all([call("/documents"), call("/documents/removed")]);
@@ -70,12 +71,13 @@ async function loadFiles() {
   $("title").textContent = empty ? "Add your first files" : "What do you need to know?";
   $("hint").textContent = empty
     ? "Choose documents, images, videos or whole folders from Google Drive, then ask anything about them."
-    : `${usable.length} ${usable.length === 1 ? "file" : "files"}, ${usable.reduce((n, f) => n + f.chunks, 0)} pieces of text. Each light is one piece.`;
+    : `${usable.length} ${usable.length === 1 ? "file" : "files"} on the table. Ask about all of them, or click one to ask only that.`;
   $("empty-add").hidden = $("art").hidden = !empty;
+  $("desk").hidden = empty;
   $("form").hidden = empty;
   $("search").hidden = $("kinds").hidden = files.length < 8; // a short list needs no search
   if (!$("status").textContent && files.length) $("status").textContent = `${usable.length} files ready`;
-  board.setFiles(usable);
+  desk.setFiles(usable);
   showFiles();
   showScope();
 }
@@ -184,7 +186,7 @@ function showRemoved() {
 }
 
 function showScope() {
-  board.select(onlyFile?.doc_id);
+  desk.select(onlyFile?.doc_id);
   $("scope").hidden = !onlyFile;
   $("scope").replaceChildren();
   $("query").placeholder = !onlyFile ? "Ask a question"
@@ -534,9 +536,9 @@ function showSources(entry, result) {
   copy.title = "Copy answer";
   copy.setAttribute("aria-label", "Copy answer");
   copy.onclick = async () => {
-    await navigator.clipboard.writeText(`${result.answer}\n\nSources: ${result.sources.join(", ")}`);
+    await navigator.clipdesk.writeText(`${result.answer}\n\nSources: ${result.sources.join(", ")}`);
     copy.title = "Copied";
-    copy.style.color = "var(--neon)";
+    copy.style.color = "var(--sun)";
     setTimeout(() => { copy.title = "Copy answer"; copy.style.color = ""; }, 1500);
   };
 }
@@ -548,15 +550,14 @@ async function ask(query) {
   $("form").classList.add("searching");
   $("welcome").hidden = true;
   document.querySelector("main").classList.remove("start");
+  desk.arrange();
   fitQuery();
   $("new-chat").hidden = false;
   const question = add($("messages"), "p", query, "question");
   const entry = add($("messages"), "div", "", "answer");
   const reply = add(entry, "p", "Searching your files", "reply waiting");
   let wires = [];
-  const [button, wall] = [middle($("send")), middle($("board"))];
-  beam([{ x: button.x, y: button.top }, { x: button.x, y: wall.bottom }], { time: 450 });
-  board.scan(true);
+  desk.scan(true);
   question.scrollIntoView({ block: "start" });
   try {
     const body = { query };
@@ -568,9 +569,9 @@ async function ask(query) {
     });
     // The words light up one after another, then turn white
     reply.replaceChildren();
-    result.answer.split(/(?<=\s)/).forEach((word, i) => { add(reply, "span", word).style.animationDelay = `${Math.min(i * 22, 1400)}ms`; });
+    result.answer.split(/(?<=\s)/).forEach((word, i) => { add(reply, "span", word).style.animationDelay = `${Math.min(i * 16, 900)}ms`; });
     if (!result.found) add(entry, "img", "", "nothing").src = "/assets/nothing.svg";
-    board.light(result.citations);
+    desk.light(result.citations);
     reply.className = "reply";
     if (result.citations.length) showSources(entry, result);
     wires = result.citations;
@@ -578,18 +579,18 @@ async function ask(query) {
     reply.textContent = error.message;
     reply.className = "reply problem";
   }
-  board.scan(false);
+  desk.scan(false);
   $("form").classList.remove("searching");
   $("send").disabled = false;
   question.scrollIntoView({ block: "start" });
   // A wire of light from each piece to its source below the answer
   const buttons = entry.querySelectorAll(".source");
   wires.forEach((c, i) => {
-    const [from, to] = [board.spot(c.doc_id, c.chunk), middle(buttons[i])];
+    const [from, to] = [desk.spot(c.doc_id), middle(buttons[i])];
     if (!from || to.bottom > innerHeight) return;
     // beside the text and below the sources, so it never crosses a word
-    const [under, side, low] = [middle($("board")).bottom + 8, middle(entry).left - 12, to.bottom + 10];
-    beam([from, { x: from.x, y: under }, { x: side, y: under }, { x: side, y: low }, { x: to.x, y: low }, { x: to.x, y: to.bottom }],
+    const [under, side, low] = [middle($("desk")).bottom + 6, middle(entry).left - 14, to.bottom + 11];
+    thread([from, { x: from.x, y: under }, { x: side, y: under }, { x: side, y: low }, { x: to.x, y: low }, { x: to.x, y: to.bottom }],
       { time: 900, delay: i * 160, onArrive: () => buttons[i].classList.add("arrived") });
   });
 }
@@ -597,11 +598,12 @@ async function ask(query) {
 $("new-chat").onclick = () => {
   if ($("send").disabled) return; // an answer is on its way
   $("messages").replaceChildren();
-  board.light([]);
+  desk.light([]);
   if (!$("panel").hidden) { openedBy = null; closeSource(); }
   $("new-chat").hidden = true;
   $("welcome").hidden = false;
   document.querySelector("main").classList.add("start");
+  desk.arrange();
   fitQuery();
   limitTo(null);
 };
