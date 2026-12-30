@@ -2,9 +2,14 @@
 
 Ask questions about the documents, images and video recordings in Google Drive and get answers with their sources.
 
+**Demo video:** connecting Google Drive, choosing files, syncing, and asking questions.
+
+https://github.com/user-attachments/assets/aa78dab3-5239-4db1-89bf-f7a064affabc
+
+[Download the video](https://github.com/sahityasingh08/ai-project/raw/main/docs/demo.mp4) if it does not play.
+
 ![The start page: every file lies on a table as a sheet, a photo or a strip of film, above the question box](docs/start.jpg)
 
-[Watch the full demo](docs/demo.mp4)
 
 ```bash
 curl localhost:8000/ask -H 'content-type: application/json' -d '{"query": "What is our refund policy?"}'
