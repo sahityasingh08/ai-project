@@ -18,7 +18,7 @@ class OllamaChat:
             "model": self.model,
             "stream": False,
             "format": schema,  # Ollama forces the reply into this shape
-            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 1200 if images else 700},
+            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 1200},
             "messages": [
                 {"role": "system", "content": system},
                 message,

@@ -46,7 +46,8 @@ class Syncer:
 
     def run(self) -> dict:
         files = self.connector.list_files()  # complete, or it raises and nothing is deleted
-
+        removed = self.state.removed()
+        files = [f for f in files if f.id not in removed]
         self._count("files_found", len(files))
 
         setup = f"{PIPELINE_VERSION}|{self.embedder.model}|{self.clip.model}|{self.index.name}"
@@ -67,7 +68,7 @@ class Syncer:
                 continue  # it came from the other kind of sync
             self.state.drop_origin(file_id, self.origin)
             if origins[file_id] == {self.origin}:
-                self._forget(file_id)
+                self.forget(file_id)
                 result["deleted"] += 1
 
         to_process = []
@@ -77,7 +78,9 @@ class Syncer:
             if old and self.origin == "picker" and "folder" in origins.get(file.id, ()):
                 # both syncs know this file: the shared folder decides where it is
                 file = replace(file, folder=old["folder"])
-            if old is None or old["fingerprint"] != file.fingerprint:
+            # a file type that an older version of the app could not read
+            now_readable = old and old["reason"].startswith("Unsupported") and _kind(file.mime)
+            if old is None or old["fingerprint"] != file.fingerprint or now_readable:
                 to_process.append(file)
                 continue
             self._count("unchanged")
@@ -157,7 +160,7 @@ class Syncer:
         with self._counting:
             self.progress[name] += amount
 
-    def _forget(self, file_id: str):
+    def forget(self, file_id: str):
         self.index.delete(file_id)
         self.images.delete(file_id)
         self.videos.delete(file_id)

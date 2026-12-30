@@ -65,6 +65,16 @@ input::placeholder, textarea::placeholder { color: var(--quiet); opacity: 1; }
 .file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.file:hover { background: var(--soft); }
 button.file[aria-pressed="true"] { background: var(--neon); color: var(--on-neon); font-weight: 700; }
+.line { position: relative; }
+.line .file { padding-right: 46px; }
+.remove { position: absolute; top: 50%; right: 12px; translate: 0 -50%; display: grid; place-items: center; width: 28px; height: 28px;
+          padding: 0; border: 0; background: none; color: var(--quiet); opacity: 0; }
+.remove svg { width: 16px; height: 16px; }
+.line:hover .remove, .remove:focus-visible, [aria-pressed="true"] + .remove { opacity: 1; }
+@media (hover: none) { .remove { opacity: 1; } }
+.remove:hover { color: var(--red); }
+[aria-pressed="true"] + .remove, [aria-pressed="true"] + .remove:hover { color: var(--on-neon); }
+div.file .link { flex: none; margin-left: auto; font-size: 14px; }
 div.file { color: var(--quiet); }
 div.file .icon { filter: grayscale(1) !important; opacity: .6; }
 .file small { display: block; font-size: 13px; }

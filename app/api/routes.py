@@ -22,6 +22,7 @@ from .schemas import (
     ImageSearch,
     PickedItem,
     PickedSync,
+    RemovedFile,
     SyncJob,
 )
 
@@ -168,6 +169,37 @@ def documents(app: App, restricted: Restricted):
         for f in app.state.files().values()
         if restricted or not app.is_restricted(f["folder"])
     ]
+
+
+@router.get("/documents/removed", response_model=list[RemovedFile])
+def removed_documents(app: App, restricted: Restricted):
+    """The files that were taken out by hand and can be put back."""
+    return [f for f in app.state.removed().values() if restricted or not app.is_restricted(f["folder"])]
+
+
+@router.delete("/documents/{file_id}", status_code=204)
+def remove_document(file_id: str, app: App, restricted: Restricted):
+    """Takes a file out of the app. It stays in Google Drive, and syncs leave it out from now on."""
+    file = app.state.files().get(file_id)
+    if not file or (app.is_restricted(file["folder"]) and not restricted):
+        raise HTTPException(404, "Unknown file")
+    _no_sync_running(app)
+    app.remove(file)
+
+
+@router.post("/documents/{file_id}/restore", status_code=204)
+def restore_document(file_id: str, app: App, restricted: Restricted):
+    """Lets the next sync bring a removed file back."""
+    file = app.state.removed().get(file_id)
+    if not file or (app.is_restricted(file["folder"]) and not restricted):
+        raise HTTPException(404, "Unknown file")
+    _no_sync_running(app)
+    app.state.drop_removed(file_id)
+
+
+def _no_sync_running(app: Services):
+    if (app.jobs.latest() or {}).get("status") == "running":
+        raise HTTPException(409, "A sync is running. Try again when it is done.")
 
 
 @router.get("/health")

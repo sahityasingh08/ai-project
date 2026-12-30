@@ -95,10 +95,13 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 ![An answer with its source open beside it and the matching lines highlighted](docs/answer.jpg)
 
 - **Choose files:** Add files > Connect Google Drive, pick files or whole folders, then Sync selected files. The app holds exactly what is in the list: remove a file and sync to take it out.
+- **Documents:** PDF, Word, Google Docs, text, Markdown and JSON. Values in JSON that look like passwords or keys are left out.
 - **Images:** JPG, PNG, WEBP, GIF, BMP, TIFF and HEIC are synced like documents. A new image takes several seconds, because the vision model describes it once.
 - **Videos:** MP4, MOV, WEBM, MKV, AVI, MPEG and 3GP up to 500 MB (`MAX_VIDEO_MB`). Speech is transcribed and up to 8 frames are described. An answer opens the video at the right second.
 - **The wall of lights:** every block is one piece of text in the index. It sweeps while a question is searched, then the pieces behind the answer light up and a wire of light runs from each one to its source. Click a file's blocks to ask only that file.
+- **Remove a file:** point at it in the list and click the cross. It stays in Google Drive, and "Put back" under "removed files" brings it back.
 - **Sync numbers:** the left side counts files found, downloaded and processed while a sync runs, and keeps the numbers of the last one.
+- **What is in there?** "What do these files contain?" gives one sentence about each file (up to 15).
 - **Ask:** "Find images showing flowcharts", "What does the refund chart show for Q3?", "Does the refund flow diagram agree with the refund policy?"
 
 ## API
@@ -116,6 +119,8 @@ Open http://localhost:8000. The page has no build step. To try it without Google
 | `GET /images/{file_id}` | Preview of a synced image |
 | `GET /videos/{file_id}` | A synced video, in parts, so a player can jump to any second |
 | `GET /documents` | Every file with its status, and the reason if it could not be used |
+| `DELETE /documents/{file_id}` | Takes a file out of the app. It stays in Drive, and syncs leave it out |
+| `GET /documents/removed`, `POST /documents/{file_id}/restore` | The files that were taken out, and letting the next sync bring one back |
 
 `/ask` accepts filters:
 

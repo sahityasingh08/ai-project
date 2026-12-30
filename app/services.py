@@ -81,15 +81,30 @@ class Services:
     def sync_picked(self, ids: list[str], token: str, progress=None) -> dict:
         """Makes the index match exactly what is picked; the shared folder is left alone."""
         drive = self.picked_drive(ids, token)
+        for file_id in ids:
+            self.state.drop_removed(file_id)  # picked by hand again: it is wanted after all
         result = self._sync(drive, "picker", progress)
         self.state.set_json("picked", drive.picked)
         return result
 
+    def remove(self, file: dict):
+        """Takes a file out of the app, and keeps later syncs from bringing it back.
+        Nothing changes in Google Drive."""
+        picked = self.state.get_json("picked", [])
+        kept = [item for item in picked if item["id"] != file["id"]]
+        if len(kept) == len(picked) or "folder" in self.state.origins().get(file["id"], ()):
+            self.state.add_removed(file)  # it is in a folder, so a sync would find it again
+        self.state.set_json("picked", kept)
+        self._syncer(None, "folder", None).forget(file["id"])
+
     def _sync(self, connector, origin, progress):
+        return self._syncer(connector, origin, progress).run()
+
+    def _syncer(self, connector, origin, progress):
         return Syncer(
             connector, self.state, self.embedder, self.indexes, self.settings,
             self.clip, self.reader, self.images, self.video_reader, self.videos, origin, progress,
-        ).run()  # fmt: skip
+        )  # fmt: skip
 
     def is_restricted(self, folder: str) -> bool:
         return self._inside(folder, self.settings.restricted_folders)

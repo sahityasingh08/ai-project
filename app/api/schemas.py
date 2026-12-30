@@ -155,3 +155,10 @@ class DocumentInfo(BaseModel):
     image_url: str = Field("", description="A preview of an image, or a frame of a video")
     video: VideoAbout | None = None
     video_url: str = ""
+
+
+class RemovedFile(BaseModel):
+    id: str
+    name: str
+    folder: str
+    mime: str

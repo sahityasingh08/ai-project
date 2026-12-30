@@ -4,6 +4,7 @@ import { beam, middle } from "/assets/sparks.js";
 
 const $ = (id) => document.getElementById(id);
 let files = [];
+let removed = []; // files that were taken out by hand
 let onlyFile = null; // the file that questions are limited to
 
 // Text always goes in through textContent, so a document cannot add HTML to the page
@@ -60,9 +61,9 @@ const nice = (name) => {
 const board = new Board($("board"), $("tip"), (file) => limitTo(file.doc_id === onlyFile?.doc_id ? null : file));
 
 async function loadFiles() {
-  const fresh = await call("/documents");
-  if (files.length && JSON.stringify(fresh) === JSON.stringify(files)) return;
-  files = fresh;
+  const [fresh, out] = await Promise.all([call("/documents"), call("/documents/removed")]);
+  if (files.length && JSON.stringify([fresh, out]) === JSON.stringify([files, removed])) return;
+  [files, removed] = [fresh, out];
   const usable = files.filter((f) => f.status === "indexed");
   onlyFile = usable.find((f) => f.doc_id === onlyFile?.doc_id) || null;
   const empty = !usable.length;
@@ -101,25 +102,84 @@ function showFiles() {
   for (const folder of new Set(works.map((f) => f.folder))) {
     add($("files"), "h3", (folder || "Main folder").replaceAll("_", " "));
     for (const file of works.filter((f) => f.folder === folder)) {
-      const row = add($("files"), "button", "", "file");
+      const line = add($("files"), "div", "", "line");
+      const row = add(line, "button", "", "file");
       if (file.image_url) addThumb(row, file.image_url);
       else addIcon(row, file.mime);
       add(row, "span", file.file_name).title = file.file_name;
       row.setAttribute("aria-pressed", file.doc_id === onlyFile?.doc_id);
       row.onclick = () => limitTo(file.doc_id === onlyFile?.doc_id ? null : file);
+      addRemove(line, file);
     }
   }
-  const unread = shown.filter((f) => f.status !== "indexed");
+  showUnread(shown.filter((f) => f.status !== "indexed"), wanted);
+  showRemoved();
+}
+
+function showUnread(unread, wanted) {
   if (!unread.length) return;
   const group = add($("files"), "details");
   group.open = Boolean(wanted);
   add(group, "summary", unread.length === 1 ? "1 file could not be read" : `${unread.length} files could not be read`);
   for (const file of unread) {
-    const row = add(group, "div", "", "file");
+    const line = add(group, "div", "", "line");
+    const row = add(line, "div", "", "file");
+    addRemove(line, file);
     addIcon(row, file.mime);
     const name = add(row, "span", file.file_name);
     name.title = file.file_name;
     add(name, "small", file.reason);
+  }
+}
+
+// ---------- Taking files out, and putting them back ----------
+
+function addRemove(line, file) {
+  const button = add(line, "button", "", "remove");
+  button.innerHTML = '<svg><use href="#i-close"/></svg>';
+  button.title = "Remove from the app. The file stays in Google Drive.";
+  button.setAttribute("aria-label", `Remove ${file.file_name} from the app`);
+  button.onclick = () => removeFile(file);
+}
+
+async function removeFile(file) {
+  try {
+    await call(`/documents/${encodeURIComponent(file.doc_id)}`, { method: "DELETE" });
+    picked = picked.filter((p) => p.id !== file.doc_id);
+    syncedIds.delete(file.doc_id);
+    saveDraft();
+    if (onlyFile?.doc_id === file.doc_id) onlyFile = null;
+    await loadFiles();
+    $("status").textContent = `Removed ${file.file_name}. It is still in Google Drive.`;
+  } catch (error) {
+    $("status").textContent = error.message;
+  }
+}
+
+async function putBack(file) {
+  try {
+    await call(`/documents/${encodeURIComponent(file.id)}/restore`, { method: "POST" });
+    await loadFiles();
+    if (config.folder_sync) await followSync(() => call("/sync-drive", { method: "POST" }));
+    if (!files.some((f) => f.doc_id === file.id)) {
+      $("status").textContent = `${file.name} comes back the next time you sync your selected files.`;
+    }
+  } catch (error) {
+    $("status").textContent = error.message;
+  }
+}
+
+function showRemoved() {
+  if (!removed.length) return;
+  const group = add($("files"), "details");
+  add(group, "summary", removed.length === 1 ? "1 removed file" : `${removed.length} removed files`);
+  for (const file of removed) {
+    const row = add(group, "div", "", "file");
+    addIcon(row, file.mime);
+    add(row, "span", file.name).title = file.name;
+    const back = add(row, "button", "Put back", "link");
+    back.setAttribute("aria-label", `Put back ${file.name}`);
+    back.onclick = () => putBack(file);
   }
 }
 
@@ -223,7 +283,7 @@ let busy = false;
 
 const KINDS = {
   "application/pdf": "PDF", "application/vnd.google-apps.document": "Google Doc", "text/plain": "Text",
-  "text/markdown": "Markdown", "application/vnd.google-apps.folder": "Folder and everything in it",
+  "text/markdown": "Markdown", "application/json": "JSON", "application/vnd.google-apps.folder": "Folder and everything in it",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
 };
 const kind = (mime) => KINDS[mime] || (isImage(mime) ? `${mime.slice(6).toUpperCase()} image` : isVideo(mime) ? "Video" : "Not supported");

@@ -6,7 +6,8 @@ import pytest
 
 from app.connectors.base import ConnectorError
 from app.llm.answerer import supporting
-from app.search.base import Hit
+from app.processing.extract import extract
+from app.search.base import Filters, Hit
 
 from .fakes import Reply
 
@@ -264,3 +265,75 @@ def test_only_sources_that_support_the_answer_are_listed():
     assert [h.id for h in supporting("The hotel limit for G7 in Tier 2 is INR 6400.", hits)] == ["1"]
     both = supporting("The Tier 2 hotel limit is 6400. Gifts must be declared within 5 days.", hits)
     assert {h.id for h in both} == {"1", "2"}
+
+
+def names(client):
+    return {f["file_name"] for f in client.get("/documents").json()}
+
+
+def test_a_removed_file_stays_out_until_it_is_put_back(client, drive):
+    drive.file("a", "refund.txt", refund(14))
+    drive.file("b", "leave.txt", b"Leave rules\nInterns get 6 earned leaves.")
+    sync(client)
+    assert ask(client, "What is the refund window?")["found"]
+    assert client.delete("/documents/a").status_code == 204
+    assert client.delete("/documents/a").status_code == 404
+    assert ask(client, "What is the refund window?")["sources"] != ["refund.txt"]
+    result = sync(client)
+    assert (result["added"], result["deleted"]) == (0, 0)
+    assert names(client) == {"leave.txt"}
+    assert [f["id"] for f in client.get("/documents/removed").json()] == ["a"]
+
+    assert client.post("/documents/a/restore").status_code == 204
+    assert sync(client)["added"] == 1
+    assert names(client) == {"refund.txt", "leave.txt"}
+    assert client.get("/documents/removed").json() == []
+
+
+def test_removing_a_restricted_file_needs_the_key(client, drive):
+    drive.file("s", "pay.txt", b"Salary bands\nThe top band is 5 million.", parent=drive.folder("Restricted"))
+    sync(client)
+    assert client.delete("/documents/s").status_code == 404
+    assert client.delete("/documents/s", headers=HR).status_code == 204
+    assert client.get("/documents/removed").json() == []
+    assert client.post("/documents/s/restore").status_code == 404
+    assert len(client.get("/documents/removed", headers=HR).json()) == 1
+
+
+def test_removing_a_picked_file_also_unpicks_it(client, drive, services):
+    drive.file("a", "refund.txt", refund(14))
+    services._sync(services.connector(), "picker", None)
+    services.state.set_json("picked", [{"id": "a", "name": "refund.txt", "mime": "text/plain"}])
+    client.delete("/documents/a")
+    assert client.get("/drive/selection").json() == []
+    assert client.get("/documents/removed").json() == []  # it can simply be picked again
+
+
+def test_what_do_these_files_contain(client, drive, services):
+    drive.file("a", "refund.txt", refund(14))
+    drive.file("b", "leave.txt", b"Leave rules\nInterns get 6 earned leaves.")
+    drive.file("s", "pay.txt", b"Salary bands\nThe top band is 5 million.", parent=drive.folder("Restricted"))
+    sync(client)
+    find = lambda q, **f: services.retriever.find(q, Filters(**f), 5)  # noqa: E731
+    for question in ("SAY WHAT THIS FILES CONTAINS", "What are my documents about?", "Summarise all files"):
+        found = find(question)
+        assert found.overview and [h.data["file_name"] for h in found.texts] == ["leave.txt", "refund.txt"]
+    assert not find("What do the documents say about refunds?").overview
+
+    class Chat:
+        def ask_json(self, system, user, schema, images=()):
+            return {key: f"About {key}." for key in schema["required"]}
+
+    services.answerer.chat = Chat()
+    result = ask(client, "What do these files contain?")
+    assert result["answer"] == "leave.txt: About file_1.\n\nrefund.txt: About file_2."
+    assert result["sources"] == ["leave.txt", "refund.txt"]
+    assert [h.data["doc_id"] for h in find("What is this about?", doc_ids=["b"]).texts] == ["b"]
+
+
+def test_json_files_are_read_without_their_secrets(client, drive):
+    flow = b'{"name": "Chatbot", "nodes": [{"name": "Vector store", "parameters": {"apiKey": "sk-1", "topK": 4}}]}'
+    drive.file("j", "flow.json", flow, mime="application/json")
+    assert sync(client)["added"] == 1
+    text = "\n".join(b.text for b in extract(flow, "application/json"))
+    assert "nodes: Vector store" in text and "parameters > topK: 4" in text and "sk-1" not in text

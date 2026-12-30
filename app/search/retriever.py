@@ -23,11 +23,23 @@ VISUAL = re.compile(
 
 VIDEO = re.compile(r"\b(videos?|recordings?|recorded|clips?|films?|meetings?|said|says?|spoken)\b", re.I)
 
+# A question made only of these words asks about the files themselves, such as "what do these files contain?"
+FILES = set("file files document documents doc docs pdf pdfs folder drive upload uploads uploaded".split())
+GENERAL = FILES | set(
+    "a about all an and any are can contain contained contains content contents could describe describes do does each "
+    "every everything explain for give have has i in inside is it its list me my of on our overview please quick say says "
+    "short show so summarise summarize summary synced tell that the their them there these they this those to us "
+    "we what whats which with you your s".split()
+)
+MAX_FILES = 15
+
 
 @dataclass
 class Evidence:
     texts: list[Hit] = field(default_factory=list)
     images: list[Hit] = field(default_factory=list)
+    overview: bool = False  # the texts are the beginnings of the files
+    more: int = 0  # files that did not fit in an overview
 
 
 class Retriever:
@@ -36,6 +48,11 @@ class Retriever:
         self.min_similarity, self.min_image_similarity = min_similarity, min_image_similarity
 
     def find(self, query: str, filters: Filters, top_k: int) -> Evidence:
+        words = set(re.findall(r"[a-z0-9]+", query.lower()))
+        if words <= GENERAL and (words & FILES or filters.doc_ids):
+            overview = self.overview(filters, top_k)
+            if overview.texts and not all(h.data["mime"].startswith("image/") for h in overview.texts):
+                return overview
         if filters.file_type == "image" or VISUAL.search(query):
             texts = []
             if filters.file_type != "image":
@@ -54,6 +71,17 @@ class Retriever:
         if not hits and filters.doc_ids:  # "What is this?" about one chosen image
             images = self.search_images(query, filters, MAX_IMAGES)
         return Evidence([h for h in hits if h not in found], images[:MAX_IMAGES])
+
+    def overview(self, filters: Filters, top_k: int) -> Evidence:
+        """How each file begins. For one file, its first chunks."""
+        hits = self.indexes.text.by_vector(self.embedder.embed_query("overview"), filters, 10_000)
+        hits.sort(key=lambda h: (h.data["folder"], h.data["file_name"], h.data["chunk_no"]))
+        if not filters.include_archived:
+            hits = _only_current(hits)
+        if len({h.data["doc_id"] for h in hits}) == 1:
+            return Evidence(hits[:top_k])
+        first = [h for h in hits if h.data["chunk_no"] == 0]
+        return Evidence(first[:MAX_FILES], overview=True, more=max(0, len(first) - MAX_FILES))
 
     def search(self, query: str, filters: Filters, top_k: int) -> list[Hit]:
         """The text index only."""

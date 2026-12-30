@@ -1,6 +1,7 @@
 """File bytes -> a list of Blocks (headings, paragraphs, table rows), whatever the file type."""
 
 import io
+import json
 import re
 import shutil
 import subprocess
@@ -17,7 +18,8 @@ DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 GOOGLE_DOC = "application/vnd.google-apps.document"
 TEXT = "text/plain"
 MARKDOWN = "text/markdown"
-SUPPORTED = {PDF, DOCX, GOOGLE_DOC, TEXT, MARKDOWN}
+JSON = "application/json"
+SUPPORTED = {PDF, DOCX, GOOGLE_DOC, TEXT, MARKDOWN, JSON}
 
 pymupdf.TOOLS.mupdf_display_errors(False)
 PDF_LOCK = threading.Lock()  # PyMuPDF is not thread-safe
@@ -46,6 +48,8 @@ def extract(data: bytes, mime: str) -> list[Block]:
         blocks = _markdown(decode(data))
     elif mime == TEXT:
         blocks = _text(decode(data))
+    elif mime == JSON:
+        blocks = _json(decode(data))
     else:
         raise UnreadableFile(f"Unsupported file type: {mime}")
     blocks = [Block(b.kind, clean(b.text), b.page) for b in blocks]
@@ -230,3 +234,37 @@ def _plain(text: str) -> str:
 
 def _text(text: str) -> list[Block]:
     return [Block("text", line) for line in text.splitlines()]
+
+
+SECRET = re.compile(r"passw|secret|token|api.?key|credential|private.?key", re.I)
+
+
+def _json(text: str) -> list[Block]:
+    """One line for each value, with the names that lead to it. Values that look secret are left out."""
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise UnreadableFile("JSON file is damaged") from e
+    blocks = []
+
+    def walk(value, path):
+        if isinstance(value, dict):
+            for key, inner in value.items():
+                if not SECRET.search(key):
+                    walk(inner, [*path, key])
+        elif isinstance(value, list):
+            for i, inner in enumerate(value, start=1):
+                name = inner.get("name") if isinstance(inner, dict) else None
+                if len(path) == 1 and isinstance(name, str):  # such as one step of a workflow
+                    blocks.append(Block("heading", f"{path[0]}: {name}"))
+                    walk(inner, [])
+                else:
+                    walk(inner, path if len(value) == 1 else [*path, str(i)])
+        elif value not in (None, ""):
+            blocks.append(Block("text", f"{' > '.join(path)}: {value}" if path else str(value)))
+
+    try:
+        walk(data, [])
+    except RecursionError as e:
+        raise UnreadableFile("JSON file is nested too deeply") from e
+    return blocks

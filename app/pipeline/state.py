@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS files (
 -- removed when the last one lets go of it.
 CREATE TABLE IF NOT EXISTS origins (file_id TEXT, origin TEXT, PRIMARY KEY (file_id, origin));
 INSERT INTO origins SELECT id, 'folder' FROM files WHERE id NOT IN (SELECT file_id FROM origins);
+-- Taken out by hand on the page. A sync leaves these files out until they are put back.
+CREATE TABLE IF NOT EXISTS removed (id TEXT PRIMARY KEY, name TEXT, folder TEXT, mime TEXT);
 CREATE TABLE IF NOT EXISTS images (id TEXT PRIMARY KEY, about TEXT);
 CREATE TABLE IF NOT EXISTS videos (id TEXT PRIMARY KEY, about TEXT);
 CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, vector BLOB);
@@ -76,6 +78,16 @@ class State:
 
     def drop_origin(self, file_id, origin):
         self._run("DELETE FROM origins WHERE file_id=? AND origin=?", (file_id, origin))
+
+    def removed(self) -> dict[str, dict]:
+        return {r["id"]: dict(r) for r in self._run("SELECT * FROM removed ORDER BY name")}
+
+    def add_removed(self, file: dict):
+        row = (file["id"], file["name"], file["folder"], file["mime"])
+        self._run("INSERT OR REPLACE INTO removed VALUES (?,?,?,?)", row)
+
+    def drop_removed(self, file_id):
+        self._run("DELETE FROM removed WHERE id=?", (file_id,))
 
     # what is known about each image
     def images(self) -> dict[str, dict]:
