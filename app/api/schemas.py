@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -11,6 +11,7 @@ class AskFilters(BaseModel):
     folder: str = Field("", description="Only this folder and its subfolders", examples=["Policies"])
     file_names: list[str] = Field([], max_length=50)
     doc_ids: list[str] = Field([], max_length=50)
+    file_type: Literal["", "document", "image"] = Field("", description="Empty means both")
     include_archived: bool = Field(False, description="Also use old versions and archive folders")
 
 
@@ -33,6 +34,8 @@ class Citation(BaseModel):
     page: int | None
     link: str
     text: str
+    type: str = Field(description="document or image")
+    image_url: str = Field(description="A preview of the image; empty for documents")
 
 
 class AskResponse(BaseModel):
@@ -50,6 +53,74 @@ class SyncJob(BaseModel):
     finished_at: str | None
     result: dict[str, int] | None
     error: str | None
+    progress: dict[str, int] = Field(description="Counts so far, updated while the sync runs")
+
+
+FileId = Annotated[str, StringConstraints(pattern=r"^[\w-]{1,200}$")]
+
+
+class PickedSync(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    file_ids: list[FileId] = Field(
+        max_length=500, description="IDs of the chosen files and folders. Empty removes them all."
+    )
+
+
+class PickedItem(BaseModel):
+    id: str
+    name: str
+    mime: str
+    folder: str
+    size: int
+    link: str
+
+
+class DriveConfig(BaseModel):
+    """What the page needs to open the Google Picker. None of it is secret."""
+
+    picker_ready: bool
+    client_id: str
+    api_key: str
+    app_id: str
+    folder_sync: bool = Field(description="Whether POST /sync-drive has a source to read")
+    mime_types: list[str]
+
+
+class ImageSearch(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"examples": [{"query": "a login page"}]},
+    )
+
+    query: Query
+    filters: AskFilters = AskFilters()
+    limit: int = Field(6, ge=1, le=20)
+
+
+class ImageAbout(BaseModel):
+    """What the vision model and OCR found in an image."""
+
+    model_config = ConfigDict(extra="allow")  # date and camera, when the file has them
+
+    kind: str
+    description: str
+    objects: list[str]
+    details: str
+    ocr_text: str
+    width: int
+    height: int
+
+
+class ImageResult(BaseModel):
+    file_id: str
+    file_name: str
+    source: str
+    file_type: str = "image"
+    folder: str
+    link: str
+    image_url: str
+    about: ImageAbout
 
 
 class DocumentInfo(BaseModel):
@@ -62,3 +133,5 @@ class DocumentInfo(BaseModel):
     warnings: list[str]
     chunks: int
     modified: str
+    image: ImageAbout | None = None
+    image_url: str = ""

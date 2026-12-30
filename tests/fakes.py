@@ -1,11 +1,14 @@
 """Stand-ins for Google Drive, the embedding model and the chat model."""
 
+import base64
 import hashlib
+import io
 import re
 
 import numpy as np
+from PIL import Image
 
-from app.connectors.gdrive import FOLDER, GOOGLE_DOC
+from app.connectors.drive import FOLDER, GOOGLE_DOC
 
 ROOT = "root-folder"
 
@@ -40,7 +43,7 @@ class FakeDriveSession:
             item["md5Checksum"] = hashlib.md5(data).hexdigest()
         self.items[file_id] = item
 
-    def get(self, url, params, timeout):
+    def get(self, url, params, timeout=None):
         if self.failures:
             return self.failures.pop(0)
         path = url.split("/drive/v3/files")[1].strip("/")
@@ -62,7 +65,8 @@ class FakeDriveSession:
             if file_id in self.broken_downloads:
                 return Reply(403, {"error": {"errors": [{"reason": "cannotDownload"}]}})
             return Reply(content=item["data"])
-        return Reply(body=item)
+        body = {k: v for k, v in item.items() if k not in ("data", "parent")}
+        return Reply(body={**body, "parents": [item["parent"]] if item["parent"] else []})
 
 
 class FakeEmbedder:
@@ -94,3 +98,60 @@ class FakeChat:
         self.prompts.append(user)
         first = user.split("[1] ")[1].split("\n\n[2]")[0].split("\n\nQUESTION")[0]
         return self.reply or {"found": True, "answer": first, "used_sources": [1]}
+
+
+COLORS = {"red": (220, 30, 30), "green": (30, 180, 60), "blue": (30, 60, 220)}
+
+
+def picture(color, size=(80, 60), kind="PNG") -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", size, COLORS[color]).save(out, kind)
+    return out.getvalue()
+
+
+def _color(image) -> str:
+    pixel = image.convert("RGB").resize((1, 1)).getpixel((0, 0))
+    return min(COLORS, key=lambda c: sum((a - b) ** 2 for a, b in zip(COLORS[c], pixel)))
+
+
+class FakeClip:
+    """Knows three colours, in pictures and in words."""
+
+    model = "fake-clip"
+
+    def dimension(self):
+        return 4
+
+    def _vector(self, name):
+        return np.eye(4, dtype="float32")[[*COLORS, ""].index(name)]
+
+    def embed_image(self, image):
+        return self._vector(_color(image))
+
+    def embed_text(self, text):
+        return self._vector(next((c for c in COLORS if c in text.lower()), ""))
+
+
+class FakeVision(FakeChat):
+    """Describes a picture by its colour; answers like FakeChat, using the first image."""
+
+    model = "fake-vision"
+
+    def __init__(self):
+        super().__init__()
+        self.described = 0
+        self.seen = []  # colours of the pictures sent along with each question
+
+    def ask_json(self, system, user, schema, images=()):
+        colors = [_color(Image.open(io.BytesIO(base64.b64decode(i)))) for i in images]
+        if "kind" in schema["properties"]:
+            self.described += 1
+            return {
+                "kind": "diagram", "description": f"A {colors[0]} approval diagram.",
+                "objects": ["box"], "details": "Manager approves, then finance pays.",
+                "text": f"Step {colors[0]}",
+            }  # fmt: skip
+        self.prompts.append(user)
+        self.seen.append(colors)
+        n, text = re.search(r"\[(\d+)\] IMAGE (.*?)(?:\n\n\[|\n\nQUESTION)", user, re.S).groups()
+        return self.reply or {"found": True, "answer": text, "used_sources": [int(n)]}

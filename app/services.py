@@ -1,38 +1,61 @@
 """Builds the parts from the settings and connects them."""
 
 from .config import Settings
-from .connectors.gdrive import GoogleDrive
+from .connectors.drive import GoogleDrive, PickedDrive
 from .connectors.local import LocalFolder
 from .embedding.ollama import OllamaEmbedder
+from .embedding.sentence import ClipEmbedder, SentenceEmbedder
 from .llm.answerer import Answerer
 from .llm.ollama import OllamaChat
+from .pipeline.images import ImageFiles
 from .pipeline.jobs import SyncJobs
 from .pipeline.state import State
 from .pipeline.sync import Syncer
-from .search.local import LocalIndex
+from .processing.images import ImageReader
+from .search.base import Indexes
 from .search.opensearch import OpenSearchIndex
 from .search.retriever import Retriever
+from .search.vector_store import FaissIndex
 
 
 class Services:
-    def __init__(self, settings: Settings, connector=None, embedder=None, index=None, chat=None):
+    def __init__(self, settings: Settings, connector=None, embedder=None, indexes=None, chat=None,
+                 clip=None, vision=None):  # fmt: skip
         self.settings = s = settings
         self.state = State(s.data_dir)
-        self.embedder = embedder or OllamaEmbedder(s.ollama_url, s.embed_model, self.state)
-        self.index = index or self._index()
+        self.images = ImageFiles(s.data_dir)
+        self.embedder = embedder or self._embedder()
+        self.clip = clip or ClipEmbedder(s.image_embed_model)
+        self.indexes = indexes or Indexes(
+            self._index("chunks", s.embed_model), self._index("images", s.image_embed_model)
+        )
+        vision = vision or OllamaChat(s.ollama_url, s.vision_model)
+        self.reader = ImageReader(vision, self.state)
         self._connector = connector
         self.jobs = SyncJobs(self.sync)
+        self.retriever = Retriever(
+            self.embedder, self.clip, self.indexes, s.min_similarity, s.min_image_similarity
+        )
         self.answerer = Answerer(
-            Retriever(self.embedder, self.index, s.min_similarity),
+            self.retriever,
             chat or OllamaChat(s.ollama_url, s.chat_model),
+            vision,
+            self.images,
             self.state,
         )
 
-    def _index(self):
+    def _embedder(self):
         s = self.settings
-        if s.search_backend == "local":
-            return LocalIndex(s.data_dir)
-        return OpenSearchIndex(s.opensearch_url, s.index_name, s.embed_model)
+        if s.embed_provider == "ollama":
+            return OllamaEmbedder(s.ollama_url, s.embed_model, self.state)
+        return SentenceEmbedder(s.embed_model, self.state)
+
+    def _index(self, kind: str, model: str):
+        # Vectors of different models cannot be mixed, so each model gets its own index
+        s = self.settings
+        if s.search_backend == "opensearch":
+            return OpenSearchIndex(s.opensearch_url, f"{s.index_name}-{kind}", model)
+        return FaissIndex(s.data_dir, f"{kind}-{model}")
 
     def connector(self):
         """Made when a sync starts, so /ask works even without a Google key."""
@@ -43,8 +66,24 @@ class Services:
             return LocalFolder(s.local_folder)
         return GoogleDrive(s.gdrive_folder_id, s.google_service_account_file)
 
-    def sync(self) -> dict:
-        return Syncer(self.connector(), self.state, self.embedder, self.index, self.settings).run()
+    def sync(self, progress=None) -> dict:
+        return self._sync(self.connector(), "folder", progress)
+
+    def picked_drive(self, ids: list[str], token: str):
+        return PickedDrive(ids, token)
+
+    def sync_picked(self, ids: list[str], token: str, progress=None) -> dict:
+        """Makes the index match exactly what is picked; the shared folder is left alone."""
+        drive = self.picked_drive(ids, token)
+        result = self._sync(drive, "picker", progress)
+        self.state.set_json("picked", drive.picked)
+        return result
+
+    def _sync(self, connector, origin, progress):
+        return Syncer(
+            connector, self.state, self.embedder, self.indexes, self.settings,
+            self.clip, self.reader, self.images, origin, progress,
+        ).run()  # fmt: skip
 
     def is_restricted(self, folder: str) -> bool:
         names = self.settings.folder_set(self.settings.restricted_folders)

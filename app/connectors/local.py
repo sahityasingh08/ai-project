@@ -10,6 +10,8 @@ from .base import ConnectorError, RemoteFile
 
 mimetypes.add_type(DOCX, ".docx")
 mimetypes.add_type("text/markdown", ".md")
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("image/heic", ".heic")
 
 
 class LocalFolder:

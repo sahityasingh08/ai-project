@@ -1,7 +1,7 @@
 import pytest
 
 from app.connectors.base import ConnectorError
-from app.connectors.gdrive import GOOGLE_DOC, GoogleDrive
+from app.connectors.drive import GOOGLE_DOC, GoogleDrive
 
 from .fakes import ROOT, Reply
 

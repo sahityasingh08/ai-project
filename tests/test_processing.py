@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from app.processing.chunker import build_document
+from app.processing.document_processor import build_document
 from app.processing.extract import DOCX, GOOGLE_DOC, PDF, TEXT, UnreadableFile, extract, table_rows
 
 SAMPLE = Path(__file__).parent.parent / "sample" / "drive_upload"

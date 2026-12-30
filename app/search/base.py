@@ -11,6 +11,7 @@ class Filters:
     folder: str = ""
     file_names: list[str] = field(default_factory=list)
     doc_ids: list[str] = field(default_factory=list)
+    file_type: str = ""  # "image" or "document"; empty = both
 
 
 @dataclass
@@ -32,3 +33,37 @@ class SearchIndex(Protocol):
     def delete(self, doc_id: str) -> None: ...
     def by_vector(self, vector, filters: Filters, size: int) -> list[Hit]: ...
     def by_keywords(self, text: str, filters: Filters, size: int) -> list[Hit]: ...
+
+
+class Indexes:
+    """The text index and the image index, kept in step. Their vectors come from different
+    models, so a question is searched in each of them separately."""
+
+    def __init__(self, text: SearchIndex, images: SearchIndex):
+        self.text, self.images = text, images
+        self.name = f"{text.name}+{images.name}"
+
+    def ensure(self, text_dimension: int, image_dimension: int) -> bool:
+        new = [self.text.ensure(text_dimension), self.images.ensure(image_dimension)]
+        if any(new) and not all(new):
+            self.clear()
+        return any(new)
+
+    def clear(self):
+        self.text.clear()
+        self.images.clear()
+
+    def replace(self, doc_id, text_rows, image_rows):
+        self.text.replace(doc_id, text_rows)
+        if image_rows:
+            self.images.replace(doc_id, image_rows)
+        else:
+            self.images.delete(doc_id)
+
+    def update(self, doc_id, fields):
+        self.text.update(doc_id, fields)
+        self.images.update(doc_id, fields)
+
+    def delete(self, doc_id):
+        self.text.delete(doc_id)
+        self.images.delete(doc_id)

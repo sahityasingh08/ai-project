@@ -14,6 +14,11 @@ CREATE TABLE IF NOT EXISTS files (
     status TEXT,                -- indexed, skipped or failed
     reason TEXT, warnings TEXT, chunks INTEGER
 );
+-- "folder" (the shared folder) or "picker" (chosen by hand). A file can have both, and is only
+-- removed when the last one lets go of it.
+CREATE TABLE IF NOT EXISTS origins (file_id TEXT, origin TEXT, PRIMARY KEY (file_id, origin));
+INSERT INTO origins SELECT id, 'folder' FROM files WHERE id NOT IN (SELECT file_id FROM origins);
+CREATE TABLE IF NOT EXISTS images (id TEXT PRIMARY KEY, about TEXT);
 CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, vector BLOB);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
@@ -51,10 +56,34 @@ class State:
         )
 
     def delete_file(self, file_id):
-        self._run("DELETE FROM files WHERE id=?", (file_id,))
+        for table, column in (("files", "id"), ("origins", "file_id"), ("images", "id")):
+            self._run(f"DELETE FROM {table} WHERE {column}=?", (file_id,))
 
     def forget_files(self):
-        self._run("DELETE FROM files")
+        for table in ("files", "origins", "images"):
+            self._run(f"DELETE FROM {table}")
+
+    def origins(self) -> dict[str, set[str]]:
+        found = {}
+        for r in self._run("SELECT * FROM origins"):
+            found.setdefault(r["file_id"], set()).add(r["origin"])
+        return found
+
+    def add_origin(self, file_id, origin):
+        self._run("INSERT OR IGNORE INTO origins VALUES (?,?)", (file_id, origin))
+
+    def drop_origin(self, file_id, origin):
+        self._run("DELETE FROM origins WHERE file_id=? AND origin=?", (file_id, origin))
+
+    # what is known about each image
+    def images(self) -> dict[str, dict]:
+        return {r["id"]: json.loads(r["about"]) for r in self._run("SELECT * FROM images")}
+
+    def save_image(self, file_id, about: dict):
+        self._run("INSERT OR REPLACE INTO images VALUES (?,?)", (file_id, json.dumps(about)))
+
+    def delete_image(self, file_id):
+        self._run("DELETE FROM images WHERE id=?", (file_id,))
 
     def redo_files(self):
         self._run("UPDATE files SET fingerprint=''")
@@ -83,3 +112,10 @@ class State:
 
     def set(self, key, value):
         self._run("INSERT OR REPLACE INTO meta VALUES (?,?)", (key, str(value)))
+
+    def get_json(self, key, default=None):
+        value = self.get(key)
+        return json.loads(value) if value else default
+
+    def set_json(self, key, value):
+        self.set(key, json.dumps(value))

@@ -112,4 +112,7 @@ def _where(f: Filters) -> list[dict]:
         where.append({"terms": {"file_name": f.file_names}})
     if f.doc_ids:
         where.append({"terms": {"doc_id": f.doc_ids}})
+    if f.file_type:
+        is_image = {"prefix": {"mime": "image/"}}
+        where.append(is_image if f.file_type == "image" else {"bool": {"must_not": is_image}})
     return where

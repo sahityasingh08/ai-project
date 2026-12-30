@@ -1,0 +1,151 @@
+"""The endpoints. They only translate between HTTP and the services."""
+
+import secrets
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.responses import FileResponse
+
+from ..llm.answerer import image_url
+from ..processing.extract import SUPPORTED
+from ..processing.images import IMAGE_TYPES
+from ..search.base import Filters
+from ..services import Services
+from .schemas import (
+    AskRequest,
+    AskResponse,
+    DocumentInfo,
+    DriveConfig,
+    ImageResult,
+    ImageSearch,
+    PickedItem,
+    PickedSync,
+    SyncJob,
+)
+
+router = APIRouter()
+
+
+def services(request: Request) -> Services:
+    return request.app.state.services
+
+
+App = Annotated[Services, Depends(services)]
+
+
+def may_see_restricted(app: App, x_access_key: Annotated[str, Header()] = "") -> bool:
+    key = app.settings.restricted_access_key
+    return bool(key) and secrets.compare_digest(key.encode(), x_access_key.encode())
+
+
+Restricted = Annotated[bool, Depends(may_see_restricted)]
+
+
+@router.get("/", include_in_schema=False)
+def chat_page():
+    return FileResponse(Path(__file__).parent / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@router.post("/sync-drive", response_model=SyncJob, status_code=202)
+def sync_drive(app: App, response: Response, wait: bool = False):
+    """Starts a sync in the background. With `wait=true` it answers when the sync is done."""
+    job = app.jobs.start()
+    if wait:
+        app.jobs.wait()
+        response.status_code = 200 if job["status"] == "completed" else 502
+    return job
+
+
+@router.get("/sync-drive/{job_id}", response_model=SyncJob)
+def sync_status(job_id: str, app: App):
+    job = app.jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown sync job")
+    return job
+
+
+@router.post("/ask", response_model=AskResponse)
+def ask(body: AskRequest, app: App, restricted: Restricted):
+    filters = Filters(allow_restricted=restricted, **body.filters.model_dump())
+    return app.answerer.ask(body.query, filters, body.top_k or app.settings.top_k)
+
+
+@router.post("/search-images", response_model=list[ImageResult])
+def search_images(body: ImageSearch, app: App, restricted: Restricted):
+    """Finds images by what they show or by the text in them. Best match first."""
+    filters = Filters(allow_restricted=restricted, **body.filters.model_dump())
+    about = app.state.images()
+    return [
+        {
+            "file_id": h.data["doc_id"],
+            "file_name": h.data["file_name"],
+            "source": h.data["source"],
+            "folder": h.data["folder"],
+            "link": h.data["link"],
+            "image_url": image_url(h.data["doc_id"]),
+            "about": about[h.data["doc_id"]],
+        }
+        for h in app.retriever.search_images(body.query, filters, body.limit)
+        if h.data["doc_id"] in about
+    ]
+
+
+@router.get("/images/{file_id}", response_class=FileResponse)
+def image(file_id: str, app: App, restricted: Restricted):
+    """A JPEG preview of a synced image."""
+    file = app.state.files().get(file_id)
+    path = app.images.preview(file_id) if file else None
+    if not path or (app.is_restricted(file["folder"]) and not restricted):
+        raise HTTPException(404, "Unknown image")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+
+
+@router.get("/drive/config", response_model=DriveConfig)
+def drive_config(app: App):
+    s = app.settings
+    return {
+        "picker_ready": bool(s.google_client_id and s.google_api_key),
+        "client_id": s.google_client_id,
+        "api_key": s.google_api_key,
+        "app_id": s.app_id,
+        "folder_sync": bool(s.local_folder if s.source == "local" else s.gdrive_folder_id),
+        "mime_types": sorted(SUPPORTED | IMAGE_TYPES),
+    }
+
+
+@router.get("/drive/selection", response_model=list[PickedItem])
+def drive_selection(app: App):
+    """The files and folders of the last picker sync."""
+    return app.state.get_json("picked", [])
+
+
+@router.post("/drive/sync", response_model=SyncJob, status_code=202)
+def sync_picked(body: PickedSync, app: App, x_drive_token: Annotated[str, Header()] = ""):
+    """Syncs exactly these files and folders, with the Google sign-in of the person who chose
+    them. Files that were chosen before and are not in the list any more are removed."""
+    if body.file_ids and not x_drive_token:
+        raise HTTPException(401, "Connect Google Drive first")
+    return app.jobs.start(lambda progress: app.sync_picked(body.file_ids, x_drive_token, progress))
+
+
+@router.get("/documents", response_model=list[DocumentInfo])
+def documents(app: App, restricted: Restricted):
+    """Every synced file, with the reason if it could not be used."""
+    images = app.state.images()
+    return [
+        {
+            **f,
+            "doc_id": f["id"],
+            "file_name": f["name"],
+            "image": images.get(f["id"]),
+            "image_url": image_url(f["id"]) if f["id"] in images else "",
+        }
+        for f in app.state.files().values()
+        if restricted or not app.is_restricted(f["folder"])
+    ]
+
+
+@router.get("/health")
+def health():
+    return {"status": "ok"}

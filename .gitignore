@@ -2,7 +2,7 @@
 __pycache__/
 .pytest_cache/
 .env
-secrets/*
-!secrets/.gitkeep
+credentials/*
+!credentials/.gitkeep
 data/
 .DS_Store

@@ -1,34 +1,111 @@
-"""Hybrid search: meaning (vectors) and exact words (BM25), merged into one ranking."""
+"""Finds the evidence for a question: text chunks and images.
 
+* Text, which includes the descriptions and OCR text of images: hybrid search by meaning
+  (vectors) and exact words (BM25), merged into one ranking.
+* Images: when the question is about something visual, CLIP also compares it with the pictures.
+"""
+
+import re
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 from .base import Filters, Hit
 
 RRF_K = 60
+MAX_IMAGES = 3
+CLOSE = 0.03
+VISUAL = re.compile(
+    r"\b(images?|pictures?|photos?|photographs?|screen ?shots?|screens?|diagrams?|charts?|graphs?|"
+    r"plots?|flow ?charts?|logos?|icons?|drawings?|figures?|illustrations?|posters?|scans?|"
+    r"visible|visual(ly)?|looks? like|shown in|colou?rs?)\b|\.(png|jpe?g|webp|gif|bmp|tiff?|heic)\b",
+    re.I,
+)
+
+
+@dataclass
+class Evidence:
+    texts: list[Hit] = field(default_factory=list)
+    images: list[Hit] = field(default_factory=list)
 
 
 class Retriever:
-    def __init__(self, embedder, index, min_similarity: float):
-        self.embedder, self.index = embedder, index
-        self.min_similarity = min_similarity
+    def __init__(self, embedder, clip, indexes, min_similarity: float, min_image_similarity: float):
+        self.embedder, self.clip, self.indexes = embedder, clip, indexes
+        self.min_similarity, self.min_image_similarity = min_similarity, min_image_similarity
+
+    def find(self, query: str, filters: Filters, top_k: int) -> Evidence:
+        if filters.file_type == "image" or VISUAL.search(query):
+            texts = []
+            if filters.file_type != "image":
+                texts = self.search(query, replace(filters, file_type="document"), top_k)
+            return Evidence(texts, self.search_images(query, filters, MAX_IMAGES))
+
+        hits = self.search(query, filters, top_k)
+        found = [h for h in hits if h.data["mime"].startswith("image/")]
+        # An image answers a question that does not ask for one only if it fits as well as the text
+        best = max((h.similarity or 0 for h in hits if h not in found), default=0)
+        close = [h for h in found if (h.similarity or 0) >= best - CLOSE]
+        images = self._whole_images(list(dict.fromkeys(h.data["doc_id"] for h in close)), filters)
+        if not hits and filters.doc_ids:  # "What is this?" about one chosen image
+            images = self.search_images(query, filters, MAX_IMAGES)
+        return Evidence([h for h in hits if h not in found], images[:MAX_IMAGES])
 
     def search(self, query: str, filters: Filters, top_k: int) -> list[Hit]:
+        """The text index only."""
         size = max(20, top_k * 4)
-        by_vector = self.index.by_vector(self.embedder.embed_query(query), filters, size)
+        index = self.indexes.text
+        by_vector = index.by_vector(self.embedder.embed_query(query), filters, size)
         if not by_vector or by_vector[0].similarity < self.min_similarity:
             return []  # nothing in the documents is about this
-        by_keywords = self.index.by_keywords(query, filters, size)
-
-        # Reciprocal rank fusion: a chunk that ranks high in both lists wins
-        hits, scores = {}, {}
-        for ranking in (by_vector, by_keywords):
-            for rank, hit in enumerate(ranking):
-                hits.setdefault(hit.id, hit)
-                scores[hit.id] = scores.get(hit.id, 0) + 1 / (RRF_K + rank + 1)
-        ranked = [hits[i] for i in sorted(scores, key=scores.get, reverse=True)]
+        by_keywords = index.by_keywords(query, filters, size)
+        ranked = _merge(by_vector, by_keywords)
         if not filters.include_archived:
             ranked = _only_current(ranked)
         return _without_copies(ranked)[:top_k]
+
+    def search_images(self, query: str, filters: Filters, limit: int) -> list[Hit]:
+        """Both ways to find an image: what is written about it, and how it looks."""
+        filters = replace(filters, file_type="image")
+        looks = self.indexes.images.by_vector(self.clip.embed_text(query), filters, 20)
+        text = self.indexes.text.by_vector(self.embedder.embed_query(query), filters, 40)
+        words = self.indexes.text.by_keywords(query, filters, 40)
+        close = {h.data["doc_id"] for h in looks if h.similarity >= self.min_image_similarity}
+        close |= {h.data["doc_id"] for h in text if h.similarity >= self.min_similarity}
+
+        by_id = {h.data["doc_id"]: h for h in looks}
+        for hit in self._whole_images([h.data["doc_id"] for h in text + words], filters):
+            by_id.setdefault(hit.data["doc_id"], hit)
+        rankings = [
+            [by_id[i] for i in dict.fromkeys(h.data["doc_id"] for h in ranking) if i in by_id]
+            for ranking in (looks, text, words)
+        ]
+        ranked = _merge(*rankings)
+        if not filters.doc_ids:  # an image that was chosen by hand is always used
+            ranked = [h for h in ranked if h.data["doc_id"] in close]
+        return _without_copies(ranked)[:limit]
+
+    def _whole_images(self, ids: list[str], filters: Filters) -> list[Hit]:
+        """The full record of these images instead of one chunk, in the given order."""
+        ids = list(dict.fromkeys(ids))
+        if not ids:
+            return []
+        found = {
+            h.data["doc_id"]: h
+            for h in self.indexes.images.by_vector(
+                self.clip.embed_text("image"), replace(filters, doc_ids=ids), len(ids)
+            )
+        }
+        return [found[i] for i in ids if i in found]
+
+
+def _merge(*rankings: list[Hit]) -> list[Hit]:
+    """Reciprocal rank fusion: a hit that ranks high in several lists wins."""
+    hits, scores = {}, {}
+    for ranking in rankings:
+        for rank, hit in enumerate(ranking):
+            hits.setdefault(hit.id, hit)
+            scores[hit.id] = scores.get(hit.id, 0) + 1 / (RRF_K + rank + 1)
+    return [hits[i] for i in sorted(scores, key=scores.get, reverse=True)]
 
 
 def _only_current(hits: list[Hit]) -> list[Hit]:

@@ -1,6 +1,8 @@
-# Ports are bound to 127.0.0.1: OpenSearch runs without a password here.
+# Ports are bound to 127.0.0.1: there are no user accounts, and OpenSearch has no password here.
 services:
+  # Only for SEARCH_BACKEND=opensearch: docker compose --profile opensearch up
   opensearch:
+    profiles: [opensearch]
     image: opensearchproject/opensearch:3
     environment:
       discovery.type: single-node
@@ -19,12 +21,13 @@ services:
     env_file: [{path: .env, required: false}]
     environment:
       OPENSEARCH_URL: http://opensearch:9200
+      DATA_DIR: data
       OLLAMA_URL: http://host.docker.internal:11434
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["127.0.0.1:8000:8000"]
-    volumes: ["state:/srv/data", "./secrets:/srv/secrets:ro"]
+    volumes: ["state:/srv/data", "./credentials:/srv/credentials:ro"]
     depends_on:
-      opensearch: {condition: service_healthy}
+      opensearch: {condition: service_healthy, required: false}
 
 volumes:
   opensearch:

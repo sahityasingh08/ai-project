@@ -1,6 +1,8 @@
 # Drive RAG
 
-Ask questions about the documents in a Google Drive folder and get answers with their sources.
+Ask questions about the documents and images in Google Drive and get answers with their sources.
+
+![The start page: your files stand in a folder, with the question box on its front](docs/start.jpg)
 
 ```bash
 curl localhost:8000/ask -H 'content-type: application/json' -d '{"query": "What is our refund policy?"}'
@@ -22,78 +24,90 @@ It runs on local models (Ollama), so no document text leaves the computer and no
 
 ```mermaid
 flowchart LR
-  subgraph sync ["POST /sync-drive (background job)"]
-    D[Google Drive] --> C[connectors] --> P["processing<br>extract, clean, chunk"] --> E["embedding<br>batches + cache"]
-  end
-  E --> O[("OpenSearch<br>text, vectors, metadata")]
+  D[Google Drive] --> C[connectors] --> P["processing<br>text, OCR, image descriptions"]
+  P --> T["SentenceTransformers"] --> TI[("FAISS<br>text index")]
+  P --> I["CLIP"] --> II[("FAISS<br>image index")]
   C <--> S[("SQLite<br>what was synced")]
-  subgraph ask ["POST /ask"]
-    Q[Question] --> R["search<br>vectors + keywords"] --> L[LLM] --> A[Answer + sources]
-  end
-  O --> R
+  Q[Question] --> R["search<br>vectors + keywords + CLIP"] --> L["LLM, or vision model<br>with the real images"] --> A[Answer + sources]
+  TI --> R
+  II --> R
 ```
 
-| Folder | Job |
+| Path | Job |
 |---|---|
-| `app/connectors/` | Google Drive (REST API, read-only), or a local folder for trying it out |
-| `app/processing/` | PDF, Google Docs, Word and text → clean chunks with metadata; OCR for scans |
-| `app/embedding/` | Batched embeddings with a cache |
-| `app/search/` | OpenSearch, hybrid ranking, filters; a NumPy version for tests |
+| `app/main.py`, `app/api/routes.py` | The FastAPI app and its endpoints; the page is `app/api/index.html` |
+| `app/connectors/drive.py` | The shared folder (service account) and picked files (the person's own sign-in) |
+| `app/processing/` | `document_processor.py` cleans and chunks, `extract.py` reads each file type, `images.py` describes images |
+| `app/embedding/` | SentenceTransformers and CLIP; Ollama as an alternative |
+| `app/search/vector_store.py` | FAISS with metadata, saved after every change; `opensearch.py` is optional |
 | `app/llm/` | Grounded prompt, structured reply, answer cache |
-| `app/pipeline/` | Incremental sync, background jobs, SQLite state |
-| `app/api/` | FastAPI endpoints and the chat page |
+| `app/pipeline/` | Incremental sync, background jobs, SQLite state, image files |
 
 ## Setup
 
-You need Docker and [Ollama](https://ollama.com).
-
-**1. Models**
+**1. Models.** Install [Ollama](https://ollama.com), then:
 
 ```bash
-ollama pull nomic-embed-text && ollama pull qwen2.5:7b
+ollama pull qwen2.5:7b && ollama pull qwen3-vl:4b-instruct
 ```
 
-**2. Google Drive access**
+The embedding models (about 1 GB) are downloaded on the first sync, which can take several minutes. 16 GB of memory is the practical minimum.
 
-1. In [Google Cloud Console](https://console.cloud.google.com), create a project and enable the **Google Drive API**.
-2. Create a **service account**, add a JSON key and save it as `secrets/service-account.json` (git ignores it).
-3. In Drive, share your folder with the service account's email address as **Viewer**.
-4. Run `cp .env.example .env` and set `GDRIVE_FOLDER_ID` to the last part of the folder's URL.
+**2. Settings.** Run `cp .env.example .env`, then set up one or both ways to reach Drive. Both need a project in [Google Cloud Console](https://console.cloud.google.com) with the **Google Drive API** enabled.
 
-The service account sees only what is shared with it, and the app asks for read-only access.
+*One shared folder (Sync button, `POST /sync-drive`)*
 
-**3. Start and sync**
+1. Create a **service account**, add a JSON key and save it as `credentials/service-account.json` (git ignores it).
+2. Share your Drive folder with the service account's email address as **Viewer**.
+3. Set `GDRIVE_FOLDER_ID` to the last part of the folder's URL.
+
+*Choosing files in the page (Google Picker)*
+
+1. Enable the **Google Picker API**.
+2. Set up the **OAuth consent screen**: External, scope `drive.readonly`, and add your address as a test user.
+3. Create an **OAuth client ID** of type Web application with the JavaScript origin `http://localhost:8000`. Set `GOOGLE_CLIENT_ID`.
+4. Create an **API key**. Restrict it to the Google Picker API and to the website `http://localhost:8000`. Set `GOOGLE_API_KEY`.
+
+`drive.readonly` is needed because the narrower `drive.file` scope does not open the files inside a picked folder. The access token stays in the page's memory, is sent only with a sync, and is never stored.
+
+**3. Start.** With Docker:
 
 ```bash
 docker compose up --build -d
 ```
 
-```bash
-curl -X POST 'localhost:8000/sync-drive?wait=true'
-```
-
-Open the chat page at http://localhost:8000. Interactive API docs: http://localhost:8000/docs
-
-### Without Docker or Google
-
-This uses the sample files in `sample/` and a NumPy index. Scanned PDFs need `tesseract`.
+Or without it (Python 3.12; OCR needs `tesseract`):
 
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 ```
 
 ```bash
-SOURCE=local LOCAL_FOLDER=sample/drive_upload SEARCH_BACKEND=local .venv/bin/uvicorn app.api.main:app
+.venv/bin/uvicorn app.main:app
 ```
+
+Open http://localhost:8000. The page has no build step. To try it without Google, start it with `SOURCE=local LOCAL_FOLDER=sample/drive_upload`.
+
+## Using it
+
+![An answer that compares a flowchart with a policy document](docs/answer.jpg)
+
+- **Choose files:** Add files > Connect Google Drive, pick files or whole folders, then Sync selected files. The app holds exactly what is in the list: remove a file and sync to take it out.
+- **Images:** JPG, PNG, WEBP, GIF, BMP, TIFF and HEIC are synced like documents. A new image takes several seconds, because the vision model describes it once.
+- **Ask:** "Find images showing flowcharts", "What does the refund chart show for Q3?", "Does the refund flow diagram agree with the refund policy?"
 
 ## API
 
 | Endpoint | What it does |
 |---|---|
-| `GET /` | Chat page: browse the files, ask all of them or just one, and see the matching lines highlighted in the source |
+| `GET /` | The page: ask all files or pull one out of the folder; images show in the answer, and matching lines are highlighted |
 | `POST /sync-drive` | Starts a background sync and returns a job (202). `?wait=true` waits for the result |
 | `GET /sync-drive/{job_id}` | Job status, with counts of added, updated, renamed, deleted, skipped and failed files |
 | `POST /ask` | Answers a question |
+| `GET /drive/config`, `GET /drive/selection` | Picker settings, and the files chosen last |
+| `POST /drive/sync` | Syncs exactly the given `file_ids`, with the Google token in `X-Drive-Token` |
+| `POST /search-images` | Finds images: `{"query": "a login page"}` |
+| `GET /images/{file_id}` | Preview of a synced image |
 | `GET /documents` | Every file with its status, and the reason if it could not be used |
 
 `/ask` accepts filters:
@@ -102,13 +116,15 @@ SOURCE=local LOCAL_FOLDER=sample/drive_upload SEARCH_BACKEND=local .venv/bin/uvi
 {"query": "What was the refund window?", "filters": {"folder": "Archive", "include_archived": true}}
 ```
 
-Also available: `file_names`, `doc_ids` and `top_k`.
+Also available: `file_type` (`document` or `image`), `file_names`, `doc_ids` and `top_k`. Each citation has a `type`, and an `image_url` for images.
 
 ## Design decisions
 
 **Chunking.** Short documents stay whole, so an answer about a policy sees all its conditions. Long ones are split at headings, then at sentence ends with overlap. Every table row is its own chunk and repeats the column names (`Grade and city tier: G7, Tier 2; Hotel (INR): 6400; ...`), because a bare row of numbers means nothing. Each chunk starts with `Document > Section`; a document without a title uses its file name.
 
 **Hybrid search.** Vectors find meaning, but table rows for G6 and G7 have almost the same vector. Keywords (BM25) find exact terms such as `G7` or `SOP-SEC-014`. Reciprocal rank fusion merges both rankings.
+
+**Images.** A vision model writes a description, and its reading of the text is combined with Tesseract's. That text goes into the text index. CLIP vectors go into a separate index, because vectors of different models cannot be compared. The answering model gets the actual pictures, not only the descriptions.
 
 **Grounding.** The LLM must return the numbers of the sources it used. An answer without a valid source becomes "I couldn't find that in the documents." Off-topic questions are refused before the LLM is called. Models also tend to list too many sources, so each sentence of the answer credits only the source that supports it best.
 
@@ -148,6 +164,22 @@ These are real outputs for the files in `sample/`, with `qwen2.5:7b`.
 | What is the CEO's salary? | I couldn't find that in the documents. | - |
 | What is our stock option policy? | I couldn't find that in the documents. | - |
 
+Questions about images, with `qwen3-vl:4b-instruct` and the files of `sample/images`:
+
+| Question | Answer | Sources |
+|---|---|---|
+| Find the image containing a login page | The image containing a login page is portal_login.png. It shows the Nimbus Employee Portal login screen with fields for work email and password, a sign-in button, and support options for password recovery and account lockout. | portal_login.png |
+| Find images showing flowcharts | The images showing flowcharts are: architecture.png, which illustrates a document processing pipeline; and refund_flow.png, which details the refund approval flow. The refunds_chart.jpg is a bar chart, not a flowchart. | architecture.png, refund_flow.png |
+| Explain the architecture diagram in my Drive | The architecture diagram shows a document processing pipeline starting from Google Drive, which extracts text, splits it into chunks, generates embeddings, and stores them in a vector index. The language model retrieves the best chunks from the index and generates an answer with sources. | architecture.png |
+| What text is visible in the expense claim screenshot? | The screenshot shows the header 'Expense Claims / Claim 20418', the description 'Taxi, client visit in Pune', the amount 'INR 1,860', an error message 'Upload failed' with the code 'Error EXP-507: receipt is larger than 10 MB.', and a 'Try again' button. | expense_upload_error.webp |
+| Find the image containing error EXP-507 | The image named expense_upload_error.webp shows an error message from an expense claims application with the text 'Error EXP-507: receipt is larger than 10 MB.' | expense_upload_error.webp |
+| What does the refund requests chart show for Q3? | The chart shows 91 refund requests in Q3. | refunds_chart.jpg |
+| Which quarter in the chart had the fewest refund requests? | Q4 had the fewest refund requests with 37. | refunds_chart.jpg |
+| Find an image related to the refund policy document | refund_flow.png shows a flowchart titled 'Refund approval flow' that outlines the steps for processing a customer refund request, including eligibility checks, approval, payment, and notification. The flowchart begins with a customer asking for a refund, checks if the item is within 14 days and unused, and if approved, proceeds to finance payment within 7 working days and emails the customer. | refund_flow.png |
+| Does the refund flow diagram agree with the refund policy on the number of days? | The refund flow diagram and the refund policy both state that refunds are processed if the item is within 14 days and unused, and that finance pays within 7 working days. | Refund_Policy.pdf, refund_flow.png |
+| Which extension do I call if I am locked out of the portal? | Call IT on extension 4410 if you are locked out of the portal. | portal_login.png |
+| Find a photo of a cat on a sofa | I couldn't find that in the documents. | - |
+
 After the edit, rename and delete in `sample/sync_changes/INSTRUCTIONS.txt` and a second sync:
 
 | Question | Answer | Sources |
@@ -164,7 +196,6 @@ Files that cannot be used are reported and do not stop the sync:
 | `Board_Minutes_Locked.pdf` | failed: PDF is password protected |
 | `Corrupt_Report.pdf` | failed: PDF is damaged |
 | `Empty_Notes.txt` | skipped: File is empty |
-| `Office_Photo.png` | skipped: Unsupported file type |
 
 ## Tests
 
@@ -184,10 +215,12 @@ To check the real answers on a running server that has synced the sample files:
 .venv/bin/python scripts/evaluate.py before
 ```
 
+With the files of `sample/images` in the folder too, `scripts/evaluate.py images` checks image questions.
+
 ## Limits
 
 - **No user accounts.** Restricted files use one shared key. A company would map each user's own Drive permissions to a filter. Do not expose the API to the internet as it is.
-- **Local 7B model.** Answers usually take 2-15 seconds on an Apple Silicon Mac, and longer when it is busy.
+- **Local 7B model.** Text answers usually take 2-15 seconds on an Apple Silicon Mac. Image answers usually take 3-25 seconds, and over a minute when memory is short.
 - **Injection filter.** It catches common wording, not every possible attack.
-- **Not supported:** Google Sheets, Slides, images and Drive shortcuts.
+- **Not supported:** Google Sheets, Slides, Drive shortcuts, and pictures inside documents.
 - **Jobs live in memory.** After a restart, start the sync again; it continues where it stopped.

@@ -129,7 +129,7 @@ def test_folder_filter_includes_subfolders(client, drive):
 
 def test_one_bad_file_does_not_stop_the_rest(client, drive):
     drive.file("bad", "bad.pdf", b"%PDF-1.4 broken", "application/pdf")
-    drive.file("png", "photo.png", b"x", "image/png")
+    drive.file("png", "sheet.xlsx", b"x", "application/vnd.ms-excel")
     drive.file("ok", "ok.txt", b"Office\nThe office opens at nine.")
     result = sync(client)
     assert (result["added"], result["failed"], result["skipped"]) == (1, 1, 1)
@@ -220,7 +220,7 @@ def test_ask_before_the_first_sync(client):
 
 def test_background_sync_runs_once_at_a_time(client, services):
     go = threading.Event()
-    services.jobs._run_sync = lambda: go.wait(5) and {"added": 1}
+    services.jobs._run_sync = lambda progress: go.wait(5) and {"added": 1}
     first = client.post("/sync-drive")
     second = client.post("/sync-drive")
     assert first.status_code == 202 and first.json()["job_id"] == second.json()["job_id"]
@@ -232,7 +232,7 @@ def test_background_sync_runs_once_at_a_time(client, services):
 
 
 def test_sync_reports_setup_problems(client, services):
-    def broken():
+    def broken(progress):
         raise ConnectorError("GDRIVE_FOLDER_ID is not set")
 
     services.jobs._run_sync = broken
@@ -250,6 +250,8 @@ def test_bad_requests(client, body):
 def test_chat_page(client):
     response = client.get("/")
     assert response.status_code == 200 and "Ask your Drive" in response.text
+    for name in ("logo", "pdf", "doc", "word", "text", "picture", "folder"):
+        assert client.get(f"/assets/{name}.svg").headers["content-type"].startswith("image/svg")
 
 
 def test_only_sources_that_support_the_answer_are_listed():
